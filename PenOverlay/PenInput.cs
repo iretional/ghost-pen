@@ -54,13 +54,9 @@ sealed unsafe class PenInput
     public volatile bool WakeRequested;
     public Action? Wake;
 
-    /// <summary>Called on the input thread after every in-range pen report.</summary>
-    public Action? Moved;
-
     void WakeIfNeeded()
     {
         if (WakeRequested && State.InRange) { WakeRequested = false; Wake?.Invoke(); }
-        if (State.InRange) Moved?.Invoke();
     }
 
     WndProcDelegate? _proc; // kept alive for the lifetime of the input window
@@ -168,8 +164,10 @@ sealed unsafe class PenInput
         s.InRange = (status & 0x40) != 0;
         if (s.InRange)
         {
-            s.TiltX = (short)(r[12] | (r[13] << 8));
-            s.TiltY = (short)(r[14] | (r[15] << 8));
+            double ntx = (short)(r[12] | (r[13] << 8)), nty = (short)(r[14] | (r[15] << 8));
+            if (Stats.On && (ntx != s.TiltX || nty != s.TiltY)) Stats.TiltChanges++;
+            s.TiltX = ntx;
+            s.TiltY = nty;
             s.HasTilt = true;
             s.Tip = (status & 0x01) != 0;
             s.Pressure = Math.Clamp((r[10] | (r[11] << 8)) / 8191.0, 0, 1);
