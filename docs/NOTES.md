@@ -184,6 +184,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - PREVIEW: 오버레이와 같은 그리기 함수(`Overlay.Paint`)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
 - PEN STATUS 오른쪽: 연결된 타블렛 이름(HID 제품 문자열, `TabletInfo.Find`). 마지막으로 펜 리포트를 보낸 장치 → 와콤 디지타이저 → 아무 펜 디지타이저 순으로 찾고, 없으면 NO CONNECTION. 2초마다 다시 찾는다. 이 PC에서는 "Wacom Intuos Pro M"으로 읽혔다.
 - 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit.
-- `--uisnapshot <png>`: 설정 창을 화면에 띄우지 않고 PNG로 렌더한다. 모양 확인용.
+- `--uisnapshot <png>`: 설정 창을 화면 오른쪽 위에 약 1.5초 띄워 실시간 갱신을 돌린 뒤 PNG로 저장하고 끝낸다. 진단용 환경 변수: `GHOSTPEN_FAKEPEN=1`(가짜 펜이 기울기를 바꾸며 떠 있음), `GHOSTPEN_RESET=1`(RESET과 같은 재구성), `GHOSTPEN_WITHOVERLAY=1`(오버레이도 실행), `GHOSTPEN_DEBUG=1`(미리보기 렌더를 로그에 남김).
+- 실제로 떠 있는 창을 확인하려면 `PrintWindow`(PW_RENDERFULLCONTENT)로 제목이 "Ghost Pen"인 창을 캡처하면 된다. 겪은 문제: RESET 뒤 미리보기가 사라졌다(새로 만든 Image에 비트맵을 다시 연결하지 않았음). 창 끌기가 안 됐다(ScrollViewer가 마우스 누름을 먹음, 그래서 Preview 이벤트에서 처리하고 Cursor가 지정된 컨트롤은 건너뜀).
 - Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
 - PowerShell 5.1에서 `Get-Content`/`Set-Content`로 소스를 고치면 `°`가 `째`로 깨진다. 소스 편집은 UTF-8로 읽고 쓰는 도구로 할 것.

@@ -230,7 +230,15 @@ sealed class SettingsWindow : Window
         _root = new Border { Background = Theme.Bg, BorderBrush = Theme.Faint, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = scroll };
         Content = _root;
         // Drag the window from any empty spot; controls mark their mouse-down as handled so they never start a drag.
-        MouseLeftButtonDown += (_, e) => { Keyboard.ClearFocus(); if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }; // clearing focus also applies a number being typed
+        // Drag the window from any empty spot. The ScrollViewer swallows ordinary mouse-down events, so use
+        // the preview event and skip anything interactive (every control here sets its own Cursor).
+        PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            for (var n = e.OriginalSource as DependencyObject; n != null && n != this; n = n is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(n) : LogicalTreeHelper.GetParent(n))
+                if (n is FrameworkElement fe && fe.Cursor != null) return;
+            Keyboard.ClearFocus(); // also applies a number being typed
+            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+        };
         Build();
 
         // Status and preview follow the pen at about 30 fps while the window is on screen.
@@ -464,6 +472,7 @@ sealed class SettingsWindow : Window
         string key = $"{tx:F2}|{ty:F2}|{pressure:F2}|{eraser}|{cfg.Scale}|{cfg.CameraElevation}|{cfg.ShowShadow}|{cfg.ShowPressureRing}|{cfg.Opacity}|{w}";
         if (key == _previewKey) return;
         _previewKey = key;
+        if (Stats.On || Environment.GetEnvironmentVariable("GHOSTPEN_DEBUG") == "1") Log.Write($"preview render {key}");
 
         using var bmp = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using (var g = System.Drawing.Graphics.FromImage(bmp))
@@ -474,10 +483,9 @@ sealed class SettingsWindow : Window
             Overlay.Paint(g, w / 2f, (float)(TipY * dpi.DpiScaleY), tx, ty, pressure, 0, eraser, cfg, scale, len, dpi.DpiScaleX);
         }
         if (_previewBmp == null || _previewBmp.PixelWidth != w || _previewBmp.PixelHeight != h)
-        {
             _previewBmp = new WriteableBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32, null);
-            _preview.Source = _previewBmp;
-        }
+        // Build() (e.g. after RESET) makes a new Image, so always (re)attach the bitmap.
+        if (_preview.Source != _previewBmp) _preview.Source = _previewBmp;
         var data = bmp.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, bmp.PixelFormat);
         try { _previewBmp.WritePixels(new Int32Rect(0, 0, w, h), data.Scan0, data.Stride * h, data.Stride); }
         finally { bmp.UnlockBits(data); }
@@ -559,10 +567,31 @@ sealed class SettingsWindow : Window
     /// <summary>Renders the window off-screen to a PNG (for checking the look without a screen capture).</summary>
     public static void Snapshot(string file)
     {
-        var w = new SettingsWindow { Left = -5000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
+        // On screen (bottom-right corner) so it gets the real monitor DPI; it is up for about 1.5 s.
+        var wa = SystemParameters.WorkArea;
+        var w = new SettingsWindow { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        w.Left = wa.Right - w.Width - 10; w.Top = wa.Top + 10;
         w.Show();
-        w.UpdateLayout();
-        w.UpdateLive();
+        // Let the live timer run for a while first, so the snapshot shows the steady state, not the first frame.
+        DispatcherTimer? fake = null;
+        if (Environment.GetEnvironmentVariable("GHOSTPEN_FAKEPEN") == "1")
+        {
+            // Diagnostics: pretend a pen hovers with changing tilt.
+            var ps = PenState.Shared; var t0 = Environment.TickCount64;
+            fake = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(5) };
+            fake.Tick += (_, _) =>
+            {
+                double t = (Environment.TickCount64 - t0) / 1000.0;
+                ps.InRange = true; ps.HasTilt = true; ps.TiltX = 30 * Math.Sin(t); ps.TiltY = -15; ps.LastReportTick = Environment.TickCount64;
+            };
+            fake.Start();
+        }
+        if (Environment.GetEnvironmentVariable("GHOSTPEN_RESET") == "1") w.Build(); // diagnostics: same rebuild RESET does
+        var frame = new DispatcherFrame();
+        var stop = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        stop.Tick += (_, _) => { stop.Stop(); frame.Continue = false; };
+        stop.Start();
+        Dispatcher.PushFrame(frame);
         w.UpdateLayout();
         var root = w._root;
         var dpi = VisualTreeHelper.GetDpi(root);

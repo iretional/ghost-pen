@@ -19,7 +19,11 @@ static class Program
         app.DispatcherUnhandledException += (_, e) => Log.Write("Unhandled: " + e.Exception);
 
         int uiSnap = Array.IndexOf(args, "--uisnapshot"); // --uisnapshot <file.png>: render the settings window and exit
-        if (uiSnap >= 0 && uiSnap + 1 < args.Length) { SettingsWindow.Snapshot(args[uiSnap + 1]); return; }
+        if (uiSnap >= 0 && uiSnap + 1 < args.Length)
+        {
+            if (Environment.GetEnvironmentVariable("GHOSTPEN_WITHOVERLAY") == "1") new Overlay(false).Start();
+            SettingsWindow.Snapshot(args[uiSnap + 1]); return;
+        }
 
         var settingsWindow = new SettingsWindow();
         void ShowSettings() { settingsWindow.Show(); settingsWindow.WindowState = System.Windows.WindowState.Normal; settingsWindow.Activate(); }
