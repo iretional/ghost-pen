@@ -24,7 +24,7 @@ static class Program
         Settings.Load();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Unhandled: " + e.ExceptionObject);
 
-        // --export-icon <file.ico>: write the exe icon from Assets/icon.svg (used to make Assets/icon.ico).
+        // --export-icon <file.ico>: write the exe icon from Assets/icon.png (used to make Assets/icon.ico).
         if (After("--export-icon") is string ico) { AppIcon.WriteIco(ico); return; }
         // --snapshot <file.png>: render sample poses of the pen and exit (no window).
         if (After("--snapshot") is string poses) { new Overlay(false).Snapshot(poses); return; }
@@ -88,7 +88,7 @@ sealed class App : Application
         _window.Activate();
     }
 
-    /// <summary>Tray / window icon from the user's Assets/icon.svg.</summary>
+    /// <summary>Tray / window icon from the user's Assets/icon.png.</summary>
     public static WindowIcon MakeIcon()
     {
         using var ms = new System.IO.MemoryStream(AppIcon.Png(256));

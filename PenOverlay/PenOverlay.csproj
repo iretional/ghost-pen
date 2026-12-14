@@ -9,12 +9,12 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Made from Assets/icon.svg by running PenOverlay.exe with the export-icon flag (see docs/NOTES.md) -->
+    <!-- Made from Assets/icon.png by running PenOverlay.exe with the export-icon flag (see docs/NOTES.md) -->
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\pen.svg" />
-    <EmbeddedResource Include="Assets\icon.svg" />
+    <EmbeddedResource Include="Assets\icon.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />

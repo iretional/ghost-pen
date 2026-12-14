@@ -157,7 +157,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 | `PenOverlay/PenDrawing.cs` | 펜 그리기(`PenPainter.Paint`, SkiaSharp)와 펜 모양(`PenShape`). 플랫폼 공통: 오버레이와 미리보기가 같이 쓰고, Mac 오버레이도 이것을 쓴다 |
 | `PenOverlay/Overlay.cs` | Windows 오버레이(`Overlay`: 레이어드 창, 그리기 스레드, 필터, 커서 예측), `--snapshot`, `--bench`, `--stats` |
 | `PenOverlay/Settings.cs` | 설정 저장·불러오기 |
-| `PenOverlay/AppIcon.cs` | 앱 아이콘. 사용자가 준 `Assets/icon.svg`를 Skia로 그려 트레이·창 아이콘으로 쓰고, `--export-icon <파일.ico>`로 exe 아이콘 `Assets/icon.ico`를 만든다 |
+| `PenOverlay/AppIcon.cs` | 앱 아이콘. 사용자가 준 `Assets/icon.png`를 Skia로 줄여(밉맵) 트레이·창 아이콘으로 쓰고, `--export-icon <파일.ico>`로 exe 아이콘 `Assets/icon.ico`를 만든다 |
 | `PenOverlay/SettingsWindow.cs` | 설정 창(Avalonia, Figma 디자인), 미리보기, 숫자 입력 칸 |
 
 `PenState`는 입력 스레드가 쓰고 UI 스레드가 읽는다. 잠금 없이 개별 필드를 읽으므로, 여러 필드가 한 시점의 값이어야 하는 로직을 추가할 때는 주의할 것.
@@ -195,7 +195,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 ## 앱 아이콘 (2026-12-14)
 
-- 사용자 디자인 `PenOverlay/Assets/icon.svg`(256×256, 검은 둥근 사각형 위 흰 펜, 원본은 사용자 바탕화면 SVG 폴더의 icon-ghostpen-black.svg. 흰 버전 icon-ghostpen-white.svg도 있다)를 exe·트레이·창 아이콘으로 쓴다.
-- SVG 렌더는 `AppIcon`의 작은 파서가 한다. 이 파일이 쓰는 것만 이해한다: viewBox, rect(rx/ry), path d, polygon points, transform(translate·rotate·scale·matrix), CSS 클래스의 fill(색 또는 linearGradient, 그라데이션은 첫 색 하나로 칠함, xlink:href로 이어지는 그라데이션은 못 읽음). 다른 요소(circle, stroke 등)를 쓰면 파서를 넓혀야 한다.
-- exe 아이콘은 빌드 때 SVG를 그릴 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. SVG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
-- 처음 받은 디자인은 펜이 윤곽선이라 16px에서 흐렸다. 2026-12-14에 받은 지금 디자인은 꽉 찬 펜(회전한 rect)이라 16px에서도 또렷하다.
+- 사용자 디자인 `PenOverlay/Assets/icon.png`(257×257, 어두운 그라데이션 둥근 사각형 위 밝은 회색 펜)를 exe·트레이·창 아이콘으로 쓴다. 원본은 사용자 바탕화면 PNG 폴더의 icon-ghostpen-black.png. 밝은 배경용 icon-ghostpen-white.png도 있다(아직 안 씀).
+- 처음엔 SVG를 받아 앱 안의 작은 SVG 파서로 그렸으나, 같은 날 PNG로 바꾸면서 파서와 icon.svg는 지웠다(커밋 0a63050에 있음).
+- 트레이·창 아이콘은 PNG를 밉맵 선형 보간으로 줄인다. 큰 비율로 줄일 때 계단이 생기지 않게 하려는 것.
+- exe 아이콘은 빌드 때 만들 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. PNG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
