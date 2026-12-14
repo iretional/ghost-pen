@@ -6,7 +6,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
-using SkiaSharp;
 
 namespace PenOverlay;
 
@@ -25,6 +24,8 @@ static class Program
         Settings.Load();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Unhandled: " + e.ExceptionObject);
 
+        // --export-icon <file.ico>: write the exe icon from Assets/icon.svg (used to make Assets/icon.ico).
+        if (After("--export-icon") is string ico) { AppIcon.WriteIco(ico); return; }
         // --snapshot <file.png>: render sample poses of the pen and exit (no window).
         if (After("--snapshot") is string poses) { new Overlay(false).Snapshot(poses); return; }
 
@@ -62,7 +63,7 @@ sealed class App : Application
         }
 
         bool bench = Program.Has("--bench");
-        _window = new SettingsWindow();
+        _window = new SettingsWindow { Icon = MakeIcon() };
 
         var tray = new TrayIcon { Icon = MakeIcon(), ToolTipText = "Ghost Pen", IsVisible = true };
         var menu = new NativeMenu();
@@ -87,17 +88,10 @@ sealed class App : Application
         _window.Activate();
     }
 
-    /// <summary>Tray / window icon: a small pen drawn with the app's own renderer.</summary>
-    static WindowIcon MakeIcon()
+    /// <summary>Tray / window icon from the user's Assets/icon.svg.</summary>
+    public static WindowIcon MakeIcon()
     {
-        using var bmp = new SKBitmap(64, 64, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using (var g = new SKCanvas(bmp))
-        {
-            g.Clear(SKColors.Transparent);
-            var cfg = new Settings { ShowShadow = false, CameraElevation = 60 };
-            PenPainter.Paint(g, 22, 54, 30, -10, 0, 0, false, cfg, 0.2, 52, 1);
-        }
-        using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
-        return new WindowIcon(new Bitmap(data.AsStream()));
+        using var ms = new System.IO.MemoryStream(AppIcon.Png(256));
+        return new WindowIcon(new Bitmap(ms));
     }
 }

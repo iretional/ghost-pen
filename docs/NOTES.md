@@ -157,6 +157,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 | `PenOverlay/PenDrawing.cs` | 펜 그리기(`PenPainter.Paint`, SkiaSharp)와 펜 모양(`PenShape`). 플랫폼 공통: 오버레이와 미리보기가 같이 쓰고, Mac 오버레이도 이것을 쓴다 |
 | `PenOverlay/Overlay.cs` | Windows 오버레이(`Overlay`: 레이어드 창, 그리기 스레드, 필터, 커서 예측), `--snapshot`, `--bench`, `--stats` |
 | `PenOverlay/Settings.cs` | 설정 저장·불러오기 |
+| `PenOverlay/AppIcon.cs` | 앱 아이콘. 사용자가 준 `Assets/icon.svg`를 Skia로 그려 트레이·창 아이콘으로 쓰고, `--export-icon <파일.ico>`로 exe 아이콘 `Assets/icon.ico`를 만든다 |
 | `PenOverlay/SettingsWindow.cs` | 설정 창(Avalonia, Figma 디자인), 미리보기, 숫자 입력 칸 |
 
 `PenState`는 입력 스레드가 쓰고 UI 스레드가 읽는다. 잠금 없이 개별 필드를 읽으므로, 여러 필드가 한 시점의 값이어야 하는 로직을 추가할 때는 주의할 것.
@@ -172,7 +173,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 - 지우개·옆 버튼 해석 (3.2)
 - 기울기 방향이 손과 일치하는지 확인, 지연·떨림 체감 확인
-- Windows 시작 시 자동 실행, 전용 아이콘
+- Windows 시작 시 자동 실행 (전용 아이콘은 2026-12-14에 넣음)
 - 여러 모니터·서로 다른 배율에서의 동작 확인
 - 부하를 더 줄여야 하면 네이티브 렌더러 (6.3)
 
@@ -191,3 +192,10 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - Avalonia 쪽 유의점: 클래스 이름 `Theme`은 `StyledElement.Theme` 속성과 부딪혀서 `Ui`로 했다. Fluent 테마의 TextBox는 호버·포커스 때 배경과 테두리를 그리므로 `TextControl*` 리소스를 투명으로 덮어썼다. Avalonia API는 기억 말고 설치된 12.2.1 패키지의 XML 문서로 확인할 것(11과 다름: 예를 들어 `SystemDecorations`는 없어지고 `WindowDecorations`가 됐고, `FocusManager.ClearFocus`가 없다).
 - Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
 - PowerShell 5.1에서 `Get-Content`/`Set-Content`로 소스를 고치면 `°`가 `째`로 깨진다. 소스 편집은 UTF-8로 읽고 쓰는 도구로 할 것.
+
+## 앱 아이콘 (2026-12-14)
+
+- 사용자 디자인 `PenOverlay/Assets/icon.svg`(256×256, 검은 둥근 사각형 위 흰 펜 윤곽선)를 exe·트레이·창 아이콘으로 쓴다.
+- SVG 렌더는 `AppIcon`의 작은 파서가 한다. 이 파일이 쓰는 것만 이해한다: viewBox, rect(rx/ry), path d, polygon points, CSS 클래스의 fill(색 또는 linearGradient, 그라데이션은 첫 색 하나로 칠함). 아이콘 SVG를 바꿀 때 다른 요소(circle, stroke, transform 등)를 쓰면 파서를 넓혀야 한다.
+- exe 아이콘은 빌드 때 SVG를 그릴 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. SVG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
+- 16px에서는 윤곽선이 1px 미만이라 회색으로 흐리게 보인다. 디자인 특성이다.
