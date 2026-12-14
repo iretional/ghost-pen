@@ -137,7 +137,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 | `ShowShadow` | true | 그림자 표시 |
 | `ShowPressureRing` | false | 필압 링 표시 |
 | `FlipTiltX`, `FlipTiltY` | false | 기울기 반전 |
-| `TiltOffsetX`, `TiltOffsetY` | 0 | 펜을 수직으로 세웠을 때 타블렛이 보고하는 기울기. 설정 창의 Calibrate 버튼으로 잡는다 |
+| (제거됨) `TiltOffsetX/Y` | - | 수직 캘리브레이션 값. 사용자 요청으로 2026-12-14에 캘리브레이션 버튼과 함께 삭제했다. 설정 창에는 실시간 펜 기울기 표시(`Pen tilt X/Y`)만 남아 있다 |
 
 > 잔상(모션 트레일) 기능은 만들었다가 사용자 요청으로 완전히 제거했다(커밋 513e040~44fa352 참고). 다시 넣지 말 것.
 

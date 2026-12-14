@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -22,8 +22,6 @@ sealed class Settings
     public bool ShowPressureRing { get; set; }
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
-    public double TiltOffsetX { get; set; }             // raw tilt the tablet reports when the pen is vertical
-    public double TiltOffsetY { get; set; }
 
     public static Settings Current { get; private set; } = new();
     public static event Action? Changed;
@@ -71,11 +69,9 @@ sealed class SettingsWindow : Window
         readoutTimer.Tick += (_, _) =>
         {
             if (_readout == null || WindowState == WindowState.Minimized) return;
-            var p = PenState.Shared; var c = Settings.Current;
+            var p = PenState.Shared;
             bool live = p.InRange && Environment.TickCount64 - p.LastReportTick < 500;
-            _readout.Text = live
-                ? $"Raw tilt  X {p.TiltX,4:F0}째  Y {p.TiltY,4:F0}째   (offset X {c.TiltOffsetX:F0}째  Y {c.TiltOffsetY:F0}째)"
-                : $"Raw tilt  (pen not in range)   (offset X {c.TiltOffsetX:F0}째  Y {c.TiltOffsetY:F0}째)";
+            _readout.Text = live ? $"Pen tilt  X {p.TiltX,4:F0}\u00B0  Y {p.TiltY,4:F0}\u00B0" : "Pen tilt  (pen not in range)";
         };
         readoutTimer.Start();
 
@@ -97,7 +93,7 @@ sealed class SettingsWindow : Window
         var s = Settings.Current;
         Slider("Opacity", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
         Slider("Pen size", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}x");
-        Slider("View angle (90째 = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}째");
+        Slider("View angle (90\u00B0 = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}\u00B0");
         Slider("Responsiveness (lower = smoother)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
         Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
         Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
@@ -108,34 +104,9 @@ sealed class SettingsWindow : Window
         Check("Flip tilt left/right", s.FlipTiltX, v => s.FlipTiltX = v);
         Check("Flip tilt forward/back", s.FlipTiltY, v => s.FlipTiltY = v);
 
-        // Live tilt readout + vertical calibration.
+        // Live tilt readout.
         _readout = new TextBlock { Margin = new Thickness(0, 14, 0, 0), FontFamily = new FontFamily("Consolas") };
         _panel.Children.Add(_readout);
-        var calib = new Button { Content = "Calibrate: hold pen vertical (3 s)", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 6, 0, 0) };
-        var clear = new Button { Content = "Clear calibration", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 6, 0, 0) };
-        calib.Click += (_, _) =>
-        {
-            int left = 3;
-            calib.IsEnabled = false;
-            calib.Content = $"Hold the pen vertical??{left}";
-            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            t.Tick += (_, _) =>
-            {
-                if (--left > 0) { calib.Content = $"Hold the pen vertical??{left}"; return; }
-                t.Stop();
-                var p = PenState.Shared;
-                bool ok = p.InRange && p.HasTilt && Environment.TickCount64 - p.LastReportTick < 500;
-                if (ok) { s.TiltOffsetX = p.TiltX; s.TiltOffsetY = p.TiltY; Settings.NotifyChanged(); }
-                calib.Content = ok ? "Calibrated. Run again: hold pen vertical (3 s)" : "Pen not detected. Try again (3 s)";
-                calib.IsEnabled = true;
-            };
-            t.Start();
-        };
-        clear.Click += (_, _) => { s.TiltOffsetX = s.TiltOffsetY = 0; Settings.NotifyChanged(); };
-        var calibRow = new StackPanel { Orientation = Orientation.Horizontal };
-        calibRow.Children.Add(calib);
-        calibRow.Children.Add(clear);
-        _panel.Children.Add(calibRow);
 
         var reset = new Button { Content = "Reset to defaults", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         reset.Click += (_, _) => { Settings.Reset(); Build(); Settings.Save(); };

@@ -153,7 +153,7 @@ sealed unsafe class Overlay
             // steps only by adding lag, so use a speed-adaptive ("1 euro") filter: heavy smoothing
             // while the tilt changes slowly (where the steps show), almost none while it changes fast.
             double dt = Math.Clamp((nowTs - _lastStepTs) / (double)System.Diagnostics.Stopwatch.Frequency, 0.001, 0.1);
-            double rx = _s.TiltX - cfg.TiltOffsetX, ry = _s.TiltY - cfg.TiltOffsetY;
+            double rx = _s.TiltX, ry = _s.TiltY;
             if (cfg.FlipTiltX) rx = -rx;
             if (cfg.FlipTiltY) ry = -ry;
             if (!_wasActive) { _tx = rx; _ty = ry; _dtx = _dty = 0; } // pen just arrived: no glide from the old pose
