@@ -63,16 +63,8 @@ sealed class OverlayWindow : Window
         SetWindowLongPtr(_hwnd, GWL_EXSTYLE,
             new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
 
-        HwndSource.FromHwnd(_hwnd)!.AddHook(WndProc);
-        _input.Register(_hwnd);
-        _input.LogDevices();
+        _input.Start();
         CompositionTarget.Rendering += OnFrame;
-    }
-
-    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WM_INPUT) _input.HandleRawInput(lParam);
-        return IntPtr.Zero;
     }
 
     void OnFrame(object? sender, EventArgs e)
@@ -85,7 +77,7 @@ sealed class OverlayWindow : Window
         }
     }
 
-    const int GWL_EXSTYLE = -20, WM_INPUT = 0x00FF;
+    const int GWL_EXSTYLE = -20;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
     const uint SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     static readonly IntPtr HWND_TOPMOST = new(-1);

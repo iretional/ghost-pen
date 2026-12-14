@@ -48,7 +48,33 @@ sealed unsafe class PenInput
 
     public PenState State { get; } = new();
 
-    public void Register(IntPtr hwnd)
+    WndProcDelegate? _proc; // kept alive for the lifetime of the input window
+
+    /// <summary>
+    /// Starts a dedicated thread with its own message-only window for raw input, so the
+    /// several-hundred-Hz report stream never queues up behind UI rendering.
+    /// </summary>
+    public void Start()
+    {
+        var t = new System.Threading.Thread(() =>
+        {
+            IntPtr hwnd = CreateWindowExW(0, "Static", "PenOverlayInput", 0, 0, 0, 0, 0, new IntPtr(-3) /*HWND_MESSAGE*/, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hwnd == IntPtr.Zero) { Log.Write($"CreateWindowEx failed: {Marshal.GetLastWin32Error()}"); return; }
+            _proc = (h, msg, w, l) =>
+            {
+                if (msg == 0x00FF /*WM_INPUT*/) HandleRawInput(l);
+                return DefWindowProcW(h, msg, w, l);
+            };
+            SetWindowLongPtrW(hwnd, -4 /*GWLP_WNDPROC*/, Marshal.GetFunctionPointerForDelegate(_proc));
+            Register(hwnd);
+            LogDevices();
+            while (GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
+        })
+        { IsBackground = true, Name = "PenInput", Priority = System.Threading.ThreadPriority.AboveNormal };
+        t.Start();
+    }
+
+    void Register(IntPtr hwnd)
     {
         var rid = new RAWINPUTDEVICE[]
         {
@@ -63,7 +89,7 @@ sealed unsafe class PenInput
     }
 
     /// <summary>Logs every HID digitizer device and its value caps (diagnostics).</summary>
-    public void LogDevices()
+    void LogDevices()
     {
         uint count = 0;
         GetRawInputDeviceList(null, ref count, (uint)sizeof(RAWINPUTDEVICELIST));
@@ -86,7 +112,7 @@ sealed unsafe class PenInput
         }
     }
 
-    public void HandleRawInput(IntPtr lParam)
+    void HandleRawInput(IntPtr lParam)
     {
         const int headerSize = 24; // RAWINPUTHEADER on x64
         uint size = 0;
@@ -272,6 +298,19 @@ sealed unsafe class PenInput
 
     [StructLayout(LayoutKind.Sequential)]
     struct RAWINPUTDEVICELIST { public IntPtr hDevice; public uint dwType; }
+
+    delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; public uint lPrivate; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateWindowExW(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
+    [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessageW(out MSG msg, IntPtr h, uint min, uint max);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG msg);
 
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
