@@ -17,11 +17,12 @@ sealed unsafe class Overlay
 {
     // Base dimensions in pixels at scale 1.0 and 96 dpi.
     public const double PenLength = 300;
-    const int TimeoutMs = 250; // treat the pen as gone if no report for this long
 
     readonly PenInput _input = new();
     readonly PenState _s;
+    readonly PenMotion _m;
     readonly bool _bench;
+    readonly Bench _benchRun = new();
     readonly AutoResetEvent _wake = new(false);
     volatile bool _dirty = true;
 
@@ -35,7 +36,7 @@ sealed unsafe class Overlay
     bool _shown;
     double _dpi = 1;
 
-    public Overlay(bool bench) { _bench = bench; _s = _input.State; }
+    public Overlay(bool bench) { _bench = bench; _s = _input.State; _m = new PenMotion(_s); }
 
     public void Start()
     {
@@ -60,7 +61,7 @@ sealed unsafe class Overlay
             while (true)
             {
                 while (PeekMessageW(out MSG m, IntPtr.Zero, 0, 0, 1)) { TranslateMessage(ref m); DispatchMessageW(ref m); }
-                if (_bench && BenchStep(clock.Elapsed.TotalSeconds)) return;
+                if (_bench && _benchRun.Step(_s, clock.Elapsed.TotalSeconds, $"buffer {_side} px")) { BenchDone?.Invoke(); return; }
 
                 bool visible = Step(out bool redraw);
                 if (!visible)
@@ -73,7 +74,7 @@ sealed unsafe class Overlay
                 }
 
                 Present(redraw, raise: frame++ % 60 == 0);
-                if (Stats.On) Stats.Frame(_s, _tx);
+                if (Stats.On) Stats.Frame(_s, _m.Tx);
                 DwmFlush(); // wait for the next screen refresh
             }
         }
@@ -82,62 +83,17 @@ sealed unsafe class Overlay
 
     // ---- state -------------------------------------------------------------------------------
 
-    long _lastActiveTick = -100000, _lastStepTs;
-    bool _wasActive;
-    double _tx, _ty, _dtx, _dty, _pressure, _alpha, _lift;
+    bool _raster;              // Snapshot(): draw into plain memory instead of a GDI bitmap
     double _dTx, _dTy, _dPressure, _dLift; // values at the last redraw
     bool _dEraser;
-
-    static double OneEuro(double prev, double raw, ref double dPrev, double dt, double minCutoff, double beta)
-    {
-        static double Alpha(double cutoff, double dt) { double tau = 1 / (2 * Math.PI * cutoff); return dt / (dt + tau); }
-        double d = (raw - prev) / dt;
-        dPrev += (d - dPrev) * Alpha(1.0, dt);
-        return prev + (raw - prev) * Alpha(minCutoff + beta * Math.Abs(dPrev), dt);
-    }
 
     /// <summary>Advances smoothing; returns true while the pen is visible. <paramref name="redraw"/>: the picture changed.</summary>
     bool Step(out bool redraw)
     {
-        var cfg = Settings.Current;
-        long now = Environment.TickCount64;
-        long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
-        bool active = _s.InRange && now - _s.LastReportTick < TimeoutMs;
-        if (active) _lastActiveTick = now;
-        // Near the edge of hover range the tablet drops in and out of proximity many times a
-        // second; hold the pen through short dropouts and fade out slowly instead of blinking.
-        bool show = cfg.AlwaysShow || now - _lastActiveTick < Math.Clamp(cfg.HoldMs, 50, 500);
-        _alpha += ((show ? 1 : 0) - _alpha) * (show ? 0.4 : 0.08);
-        if (_alpha < 0.005) _alpha = 0;
-        if (active)
-        {
-            // The tablet reports tilt in whole degrees, and one degree moves the far end of the pen
-            // by ~10 px, so following the raw value shows every step. A plain low-pass hides the
-            // steps only by adding lag, so use a speed-adaptive ("1 euro") filter: heavy smoothing
-            // while the tilt changes slowly (where the steps show), almost none while it changes fast.
-            double dt = Math.Clamp((nowTs - _lastStepTs) / (double)System.Diagnostics.Stopwatch.Frequency, 0.001, 0.1);
-            double rx = _s.TiltX, ry = _s.TiltY;
-            if (cfg.FlipTiltX) rx = -rx;
-            if (cfg.FlipTiltY) ry = -ry;
-            double smooth = Math.Clamp(cfg.Smoothness, 0, 1);
-            if (!_wasActive || smooth < 0.005) { _tx = rx; _ty = ry; _dtx = _dty = 0; } // pen just arrived, or smoothing off: raw tilt
-            else
-            {
-                // Smoothness 1 = 0.4 Hz minimum cutoff (very smooth), approaching 0 = 30 Hz (practically raw).
-                double r = 1 - smooth;
-                double minCut = 0.4 * Math.Pow(75, r), beta = 0.04 + 0.26 * r;   // Hz, Hz per deg/s
-                _tx = OneEuro(_tx, rx, ref _dtx, dt, minCut, beta);
-                _ty = OneEuro(_ty, ry, ref _dty, dt, minCut, beta);
-            }
-            _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
-            _lift += ((_s.Tip ? 0 : _s.Hover * cfg.HoverLift * _dpi) - _lift) * 0.4;
-        }
-        _wasActive = active;
-        _lastStepTs = nowTs;
-
-        redraw = _dirty || Math.Abs(_tx - _dTx) > 0.02 || Math.Abs(_ty - _dTy) > 0.02 ||
-                 Math.Abs(_pressure - _dPressure) > 0.002 || Math.Abs(_lift - _dLift) > 0.1 || _s.Eraser != _dEraser;
-        return _alpha > 0;
+        bool visible = _m.Step(_dpi);
+        redraw = _dirty || Math.Abs(_m.Tx - _dTx) > 0.02 || Math.Abs(_m.Ty - _dTy) > 0.02 ||
+                 Math.Abs(_m.Pressure - _dPressure) > 0.002 || Math.Abs(_m.Lift - _dLift) > 0.1 || _s.Eraser != _dEraser;
+        return visible;
     }
 
     // ---- drawing -----------------------------------------------------------------------------
@@ -146,14 +102,15 @@ sealed unsafe class Overlay
     {
         if (side == _side && _surface != null) return;
         _surface?.Dispose();
+        _side = side;
+        _drawn = new SKRectI(0, 0, side, side);
+        if (_raster) { _surface = SKSurface.Create(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul)); return; }
         if (_dib != IntPtr.Zero) { SelectObject(_memDc, _oldBmp); DeleteObject(_dib); }
         var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = side, biHeight = -side, biPlanes = 1, biBitCount = 32 };
         _dib = CreateDIBSection(_memDc, ref bi, 0, out _bits, IntPtr.Zero, 0);
         _oldBmp = SelectObject(_memDc, _dib);
         // The DIB is top-down, premultiplied BGRA: exactly what UpdateLayeredWindow wants.
         _surface = SKSurface.Create(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul), _bits, side * 4);
-        _side = side;
-        _drawn = new SKRectI(0, 0, side, side);
         new Span<byte>((void*)_bits, side * side * 4).Clear();
     }
 
@@ -173,7 +130,7 @@ sealed unsafe class Overlay
         var src = new POINT { X = _drawn.Left, Y = _drawn.Top };
         var blend = new BLENDFUNCTION
         {
-            BlendOp = 0, SourceConstantAlpha = (byte)Math.Round(255 * _alpha * Math.Clamp(cfg.Opacity, 0, 1)), AlphaFormat = 1,
+            BlendOp = 0, SourceConstantAlpha = (byte)Math.Round(255 * _m.Alpha * Math.Clamp(cfg.Opacity, 0, 1)), AlphaFormat = 1,
         };
         UpdateLayeredWindow(_hwnd, IntPtr.Zero, ref dst, ref size, _memDc, ref src, 0, ref blend, 2);
         if (!_shown) { ShowWindow(_hwnd, SW_SHOWNOACTIVATE); _shown = true; raise = true; }
@@ -184,20 +141,20 @@ sealed unsafe class Overlay
     void Draw(Settings cfg, double scale, double len, double margin)
     {
         _dirty = false;
-        (_dTx, _dTy, _dPressure, _dLift, _dEraser) = (_tx, _ty, _pressure, _lift, _s.Eraser);
+        (_dTx, _dTy, _dPressure, _dLift, _dEraser) = (_m.Tx, _m.Ty, _m.Pressure, _m.Lift, _s.Eraser);
         Stats.Redraws++;
         var g = _surface!.Canvas;
 
         // Bounding box of everything drawn this frame (same projection as PenPainter.Paint).
-        double ax = Math.Tan(Math.Clamp(_tx, -80, 80) * Math.PI / 180);
-        double ay = Math.Tan(Math.Clamp(_ty, -80, 80) * Math.PI / 180);
+        double ax = Math.Tan(Math.Clamp(_m.Tx, -80, 80) * Math.PI / 180);
+        double ay = Math.Tan(Math.Clamp(_m.Ty, -80, 80) * Math.PI / 180);
         double n = Math.Sqrt(ax * ax + ay * ay + 1);
         double dx = ax / n, dy = ay / n, dz = 1 / n;
         double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
         double axX = dx * len, axY = (dy * Math.Sin(el) - dz * Math.Cos(el)) * len;
         double grX = dx * len, grY = dy * Math.Sin(el) * len;
         float c = _side / 2f, off = (float)(3 * scale);
-        float penTipY = c - (float)_lift, tailX = c + (float)axX, tailY = penTipY + (float)axY;
+        float penTipY = c - (float)_m.Lift, tailX = c + (float)axX, tailY = penTipY + (float)axY;
         float shX = c + (float)grX + off, shY = c + (float)grY + off;
         float minX = Math.Min(Math.Min(c, tailX), shX), maxX = Math.Max(Math.Max(c, tailX), shX);
         float minY = Math.Min(Math.Min(penTipY, tailY), Math.Min(c, shY)), maxY = Math.Max(Math.Max(c, tailY), shY);
@@ -209,7 +166,7 @@ sealed unsafe class Overlay
         g.Save(); g.ClipRect(SKRect.Create(union.Left, union.Top, union.Width, union.Height)); g.Clear(SKColors.Transparent); g.Restore();
         g.Save(); g.ClipRect(SKRect.Create(box.Left, box.Top, box.Width, box.Height));
         _drawn = box;
-        PenPainter.Paint(g, c, c, _tx, _ty, _pressure, _lift, _s.Eraser, cfg, scale, len, _dpi);
+        PenPainter.Paint(g, c, c, _m.Tx, _m.Ty, _m.Pressure, _m.Lift, _s.Eraser, cfg, scale, len, _dpi);
         g.Restore();
         g.Flush();
     }
@@ -238,10 +195,10 @@ sealed unsafe class Overlay
         p.Y += (int)Math.Round(_vy * lead);
     }
 
-    /// <summary>Renders the pen at a row of sample tilts into a PNG, to check its look without a tablet.</summary>
+    /// <summary>Renders the pen at a row of sample tilts into a PNG, to check its look without a tablet (any OS).</summary>
     public void Snapshot(string file)
     {
-        _memDc = CreateCompatibleDC(IntPtr.Zero);
+        _raster = true;
         var cfg = Settings.Current;
         double scale = cfg.Scale * _dpi, len = PenLength * scale, margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
         EnsureBuffer((int)Math.Ceiling(2 * (len + margin + 3 * scale)));
@@ -252,7 +209,7 @@ sealed unsafe class Overlay
             sg.Clear(new SKColor(150, 160, 150));
             for (int i = 0; i < poses.Length; i++)
             {
-                (_tx, _ty) = poses[i]; _pressure = i % 2 == 0 ? 0.6 : 0;
+                (_m.Tx, _m.Ty) = poses[i]; _m.Pressure = i % 2 == 0 ? 0.6 : 0;
                 Draw(cfg, scale, len, margin);
                 using var img = _surface!.Snapshot();
                 sg.DrawImage(img, i * _side / 2 - _side / 4, 0);
@@ -261,28 +218,6 @@ sealed unsafe class Overlay
         using var data = sheet.Encode(SKEncodedImageFormat.Png, 100);
         using var fs = System.IO.File.Create(file);
         data.SaveTo(fs);
-    }
-
-    // ---- bench -------------------------------------------------------------------------------
-
-    TimeSpan _benchCpu0;
-    double _benchT0;
-    int _benchFrames;
-
-    // --bench: drive the pen with synthetic tilt and pressure for 6 s (after 2 s warm-up) and log the cost.
-    bool BenchStep(double t)
-    {
-        _s.InRange = true; _s.HasTilt = true; _s.LastReportTick = Environment.TickCount64;
-        _s.TiltX = 45 * Math.Sin(t * 3); _s.TiltY = 35 * Math.Cos(t * 2);
-        _s.Tip = true; _s.Pressure = 0.5 + 0.5 * Math.Sin(t * 5);
-        if (t < 2) return false;
-        var cpuNow = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
-        if (_benchFrames++ == 0) { _benchCpu0 = cpuNow; _benchT0 = t; return false; }
-        if (t < 8) return false;
-        double dt = t - _benchT0, cpu = (cpuNow - _benchCpu0).TotalSeconds / dt * 100;
-        Log.Write($"bench: {(_benchFrames - 1) / dt:F1} fps, {cpu:F1}% of one core, buffer {_side} px, scale {Settings.Current.Scale:F1}");
-        BenchDone?.Invoke();
-        return true;
     }
 
     // ---- interop -----------------------------------------------------------------------------

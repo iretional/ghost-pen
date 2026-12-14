@@ -1,0 +1,2 @@
+# Shell scripts run on macOS and Linux: keep LF line endings.
+*.sh text eol=lf

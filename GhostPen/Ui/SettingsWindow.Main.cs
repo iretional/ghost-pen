@@ -166,14 +166,14 @@ sealed partial class SettingsWindow
             return;
         }
         // Same rule as the overlay: the pen counts as gone once reports stop for the hold time.
-        bool live = p.InRange && Environment.TickCount64 - p.LastReportTick < Math.Clamp(cfg.HoldMs, 50, 500);
+        bool live = p.IsLive(Environment.TickCount64, Math.Clamp(cfg.HoldMs, 50, 500));
         // Tablet name on the right of the header; looked up every 2 s (cheap, names are cached).
         if (Environment.TickCount64 >= _nextDeviceCheck)
         {
             _nextDeviceCheck = Environment.TickCount64 + 2000;
             try { _deviceName = TabletInfo.Find(p); } catch (Exception e) { _deviceName = null; Log.Write("Tablet lookup failed: " + e.Message); }
         }
-        _live!.Text = (_deviceName ?? "No Connection").ToUpperInvariant();
+        _live!.Text = Settings.PenHidden ? "PEN HIDDEN (SHORTCUT)" : (_deviceName ?? "No Connection").ToUpperInvariant();
         _liveDot!.Fill = live ? Ui.Ink : Ui.Faint;
         _tiltX.Text = live ? $"{p.TiltX:F0}°" : "-";
         _tiltY!.Text = live ? $"{p.TiltY:F0}°" : "-";

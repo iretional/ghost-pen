@@ -16,20 +16,26 @@ static class AppIcon
         return SKImage.FromEncodedData(res).ToRasterImage(true);
     });
 
-    /// <summary>The icon at <paramref name="size"/> x <paramref name="size"/> pixels.</summary>
-    public static SKBitmap Render(int size)
+    /// <summary>
+    /// The icon at <paramref name="size"/> x <paramref name="size"/> pixels. <paramref name="light"/> swaps
+    /// dark and light (a light tile with a dark pen), for the tray on a light taskbar or menu bar.
+    /// </summary>
+    public static SKBitmap Render(int size, bool light = false)
     {
         var bmp = new SKBitmap(size, size, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var g = new SKCanvas(bmp);
         g.Clear(SKColors.Transparent);
         using var paint = new SKPaint { IsAntialias = true };
+        // Inverts red, green and blue and leaves alpha alone.
+        using var invert = SKColorFilter.CreateColorMatrix(new float[] { -1, 0, 0, 0, 1,  0, -1, 0, 0, 1,  0, 0, -1, 0, 1,  0, 0, 0, 1, 0 });
+        if (light) paint.ColorFilter = invert;
         g.DrawImage(Source.Value, SKRect.Create(size, size), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
         return bmp;
     }
 
-    public static byte[] Png(int size)
+    public static byte[] Png(int size, bool light = false)
     {
-        using var bmp = Render(size);
+        using var bmp = Render(size, light);
         using var data = bmp.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();
     }

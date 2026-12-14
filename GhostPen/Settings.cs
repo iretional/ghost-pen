@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace GhostPen;
 
-/// <summary>User-adjustable settings, persisted as settings.json next to the executable.</summary>
+/// <summary>User-adjustable settings, persisted as settings.json in <see cref="Os.DataDir"/> (next to the exe on Windows).</summary>
 sealed class Settings
 {
     public double Opacity { get; set; } = 0.93;          // 0..1
@@ -24,11 +24,25 @@ sealed class Settings
     public string Startup { get; set; } = "none";     // none | settings | tray (HKCU Run entry)
     public bool CheckUpdates { get; set; } = true;      // look for a new GitHub release at start and once a day
     public bool LogPerformance { get; set; }            // write frame timing to the log once a second
+    public string TrayIcon { get; set; } = "auto";      // auto | dark | light: which tray icon to show
+
+    // Shortcuts page. RESET leaves this alone; the page has its own RESET TO DEFAULT.
+    public const string DefaultToggleShortcut = "Ctrl+Shift+Alt+P";
+    public string ToggleShortcut { get; set; } = DefaultToggleShortcut; // show / hide the pen; "" = not set
+
+    /// <summary>Set by the show / hide shortcut. Not saved: the pen is always shown again after a restart.</summary>
+    public static bool PenHidden { get; private set; }
+    public static void TogglePen()
+    {
+        PenHidden = !PenHidden;
+        Log.Write(PenHidden ? "Pen hidden (shortcut)" : "Pen shown (shortcut)");
+        Changed?.Invoke();
+    }
 
     public static Settings Current { get; private set; } = new();
     public static event Action? Changed;
 
-    static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "settings.json");
+    static readonly string FilePath = Path.Combine(Os.DataDir, "settings.json");
     static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
     public static void Load()
@@ -50,7 +64,7 @@ sealed class Settings
     public static void Reset()
     {
         var old = Current;
-        Current = new Settings { Startup = old.Startup, CheckUpdates = old.CheckUpdates, LogPerformance = old.LogPerformance };
+        Current = new Settings { Startup = old.Startup, CheckUpdates = old.CheckUpdates, LogPerformance = old.LogPerformance, TrayIcon = old.TrayIcon, ToggleShortcut = old.ToggleShortcut };
         Changed?.Invoke();
     }
     public static void NotifyChanged() => Changed?.Invoke();

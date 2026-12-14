@@ -1,0 +1,45 @@
+# Builds the macOS alpha of Ghost Pen ("Ghost Pen.app" for Apple Silicon and Intel), starts it on a Mac
+# without a tablet to check the basics, and optionally attaches the zips to a release.
+# Run it from the Actions tab (or: gh workflow run macos.yml -f release_tag=v0.2.1).
+name: macOS alpha build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to attach the zips to, e.g. v0.2.1. Leave empty to only build and test."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Read the version
+        run: echo "VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' GhostPen/GhostPen.csproj)" >> "$GITHUB_ENV"
+      - name: Build for Apple Silicon
+        run: bash scripts/package-macos.sh osx-arm64 "$VERSION" out
+      - name: Build for Intel
+        run: bash scripts/package-macos.sh osx-x64 "$VERSION" out
+      - name: Start it without a tablet (Apple Silicon)
+        run: bash scripts/smoke-macos.sh "out/arm64/Ghost Pen.app" smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-alpha
+          path: |
+            out/*.zip
+            smoke/
+      - name: Attach to the release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$TAG" out/*.zip --clobber

@@ -19,7 +19,7 @@ namespace GhostPen;
 /// <summary>
 /// Settings window in the "Mono dark" style; every change is applied to the overlay immediately.
 /// This file: the window itself, switching pages, the header, the ☰ menu and the update button.
-/// The pages are in SettingsWindow.Main.cs, .Advanced.cs and .About.cs; shared building blocks (sections,
+/// The pages are in SettingsWindow.Main.cs, .Shortcuts.cs, .Advanced.cs and .About.cs; shared building blocks (sections,
 /// sliders, chips) are in SettingsWindow.Parts.cs.
 /// </summary>
 sealed partial class SettingsWindow : Window
@@ -28,7 +28,7 @@ sealed partial class SettingsWindow : Window
     readonly Border _root;
     readonly Panel _overlay; // holds the hamburger menu above the page; a click outside the menu closes it
 
-    enum Page { Main, Advanced, About }
+    enum Page { Main, Shortcuts, Advanced, About }
     Page _page = Page.Main;
     double _mainHeight;
     Border? _menuButton;
@@ -94,6 +94,10 @@ sealed partial class SettingsWindow : Window
         Settings.Changed += () => Dispatcher.UIThread.Post(() => { saveTimer.Stop(); saveTimer.Start(); });
 
         // Esc closes the menu, then leaves a sub-page, then hides the window (the app keeps running in the tray).
+        // While the Shortcuts page is recording, every key press belongs to it (before Esc and Alt+F4 act).
+        AddHandler(KeyDownEvent, (_, e) => { if (RecordKey(e)) e.Handled = true; }, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => { if (_recording) StopRecording(Settings.Current.ToggleShortcut); };
+
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.Handled) return;
@@ -125,6 +129,8 @@ sealed partial class SettingsWindow : Window
     void Build()
     {
         CloseMenu();
+        if (_recording) StopRecording(Settings.Current.ToggleShortcut); // leaving the page cancels recording
+        _keyBox = null; _keyText = _keyStatus = null;
         _panel.Children.Clear();
         _previewKey = "";
         _live = _tiltX = _tiltY = _pressure = _contact = _hover = _eraser = _previewTilt = null;
@@ -133,7 +139,8 @@ sealed partial class SettingsWindow : Window
         _updateLabel = _aboutUpdateLabel = _aboutStatus = _checkStatus = _aboutTablet = null;
         _panel.MinHeight = _page == Page.Main ? 0 : _mainHeight;
 
-        if (_page == Page.Advanced) BuildAdvanced();
+        if (_page == Page.Shortcuts) BuildShortcuts();
+        else if (_page == Page.Advanced) BuildAdvanced();
         else if (_page == Page.About) BuildAbout();
         else BuildMain();
         RefreshUpdate();
@@ -233,7 +240,10 @@ sealed partial class SettingsWindow : Window
         var corner = _menuButton.TranslatePoint(new Point(_menuButton.Bounds.Width, _menuButton.Bounds.Height), _root) ?? default;
         var items = new StackPanel();
         items.Children.Add(MenuItem("RESET", "DEFAULTS", false, () => { Settings.Reset(); Build(); Settings.Save(); }));
+        items.Children.Add(MenuItem("SHORTCUTS", null, true, () => ShowPage(Page.Shortcuts)));
         items.Children.Add(MenuItem("ADVANCED", null, true, () => ShowPage(Page.Advanced)));
+        // Opens the bug form with version, OS, tablet and log filled in (and copies them, see ProblemReport).
+        items.Children.Add(MenuItem("REPORT A PROBLEM", "GITHUB", false, () => ProblemReport.Open(Clipboard, DisplayText())));
         items.Children.Add(MenuItem("ABOUT", null, true, () => ShowPage(Page.About)));
         items.Children.Add(new Border { Height = 1, Background = Ui.Line, Margin = new Thickness(0, 6, 0, 6) });
         items.Children.Add(MenuItem("QUIT", "CLOSES THE APP", false, () => (Application.Current as App)?.Quit()));
@@ -249,6 +259,9 @@ sealed partial class SettingsWindow : Window
         _overlay.IsVisible = true;
         PaintMenuButton(_menuButton, true);
     }
+
+    /// <summary>"3840 × 2160 @ 150%" for the primary screen (About page and problem reports).</summary>
+    string? DisplayText() => Screens.Primary is { } scr ? $"{scr.Bounds.Width} × {scr.Bounds.Height} @ {scr.Scaling * 100:F0}%" : null;
 
     void CloseMenu()
     {

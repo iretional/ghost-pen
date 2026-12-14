@@ -15,6 +15,7 @@ static unsafe class TabletInfo
 
     public static string? Find(PenState s)
     {
+        if (!Os.IsWindows) return MacPenInput.TabletName; // macOS: from the pen's proximity event
         uint count = 0;
         GetRawInputDeviceList(null, ref count, (uint)sizeof(RAWINPUTDEVICELIST));
         if (count == 0) return null;

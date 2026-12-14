@@ -2,7 +2,7 @@ using System;
 
 namespace GhostPen;
 
-/// <summary>Latest pen state, updated from raw HID digitizer reports.</summary>
+/// <summary>Latest pen state, updated from raw HID digitizer reports (Windows) or tablet events (macOS).</summary>
 sealed class PenState
 {
     public static readonly PenState Shared = new();
@@ -18,4 +18,13 @@ sealed class PenState
     public long LastReportTick;
     public long ReportCount;
     public IntPtr DeviceHandle; // raw input handle of the device that sent the last report
+
+    /// <summary>
+    /// True when the system only sends events while the pen moves (macOS). Then a pause in reports does not
+    /// mean the pen left: only a proximity event does.
+    /// </summary>
+    public bool EventsOnlyOnMove;
+
+    /// <summary>The pen is in range and (where reports stream continuously) reported within <paramref name="windowMs"/>.</summary>
+    public bool IsLive(long nowTick, double windowMs) => InRange && (EventsOnlyOnMove || nowTick - LastReportTick < windowMs);
 }

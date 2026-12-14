@@ -6,7 +6,7 @@ using System.Text;
 namespace GhostPen;
 
 /// <summary>
-/// About → REPORT A PROBLEM: opens GitHub's bug report form with the version, OS, tablet and log already
+/// ☰ → REPORT A PROBLEM: opens GitHub's bug report form with the version, OS, tablet and log already
 /// filled in, so a report takes one click. Nothing is sent by the app itself: the form opens in the browser
 /// and the user reviews it before submitting. The full text is also put on the clipboard, because a very
 /// long log is cut to fit in the link.
