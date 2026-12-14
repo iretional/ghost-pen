@@ -85,7 +85,19 @@ sealed class OverlayWindow : Window
         try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; } catch { }
 
         _input.Wake = () => Dispatcher.BeginInvoke(new Action(HookFrames));
-        _input.Moved = () => { if (_visible) MoveToCursor(raise: false); }; // runs on the input thread
+        // Runs on the input thread. The window belongs to the UI thread, so moving it from here would
+        // only queue the move; queued moves pile up while a frame renders and are then replayed with
+        // stale positions (the pen visibly jumps back). Instead ask the UI thread, at most one request
+        // pending, and let it read the cursor position at the moment it actually moves the window.
+        _input.Moved = () =>
+        {
+            if (!_visible || System.Threading.Interlocked.Exchange(ref _movePending, 1) == 1) return;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send, new Action(() =>
+            {
+                System.Threading.Volatile.Write(ref _movePending, 0);
+                if (_visible) MoveToCursor(raise: false);
+            }));
+        };
         _input.Start();
         HookFrames();
     }
@@ -146,24 +158,23 @@ sealed class OverlayWindow : Window
     }
 
     volatile bool _visible;
-    readonly object _moveLock = new();
+    int _movePending;
     double _vx, _vy;          // cursor velocity, px/s (smoothed)
     int _lastX, _lastY;
     long _lastMoveTicks;
 
     /// <summary>
-    /// Puts the window centre (= pen tip) on the system cursor. Called once per rendered frame
-    /// and also from the input thread on every pen report, so the position DWM composes is at
-    /// most one report (~5 ms) old instead of up to a whole frame old.
+    /// Puts the window centre (= pen tip) on the system cursor. UI thread only. Called once per
+    /// rendered frame and again whenever the input thread reports pen movement, so the position
+    /// DWM composes is fresher than one frame. Always uses the cursor position read right now.
     /// </summary>
     void MoveToCursor(bool raise)
     {
         if (!GetCursorPos(out POINT p) || !GetWindowRect(_hwnd, out RECT r)) return;
-        lock (_moveLock)
         {
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             double dt = (now - _lastMoveTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
-            if (dt >= 0.1) { _vx = _vy = 0; }
+            if (dt >= 0.1 || Math.Abs(p.X - _lastX) + Math.Abs(p.Y - _lastY) > 400) { _vx = _vy = 0; }
             else if (dt > 0.001)
             {
                 _vx += ((p.X - _lastX) / dt - _vx) * 0.4;
@@ -177,13 +188,13 @@ sealed class OverlayWindow : Window
             int x = p.X + (int)Math.Round(_vx * lead), y = p.Y + (int)Math.Round(_vy * lead);
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
             SetWindowPos(_hwnd, HWND_TOPMOST, x - w / 2, y - h / 2, 0, 0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS | (raise ? 0 : SWP_NOZORDER));
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (raise ? 0 : SWP_NOZORDER));
         }
     }
 
     const int GWL_EXSTYLE = -20;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     static readonly IntPtr HWND_TOPMOST = new(-1);
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
