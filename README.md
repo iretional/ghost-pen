@@ -4,7 +4,7 @@ Ghost Pen draws a virtual pen on your screen, right at the cursor, that follows 
 tablet: its **tilt**, **pressure** and **hover height**. It's made for drawing tutorials, streams and screen
 recordings, so viewers can see how the pen is held, not just where the cursor goes.
 
-![Settings window](docs/images/settings.png)
+https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
 > **Status: early preview (0.1.0).** It works well on the one tablet it was built with. I'm looking for
 > people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
@@ -29,6 +29,8 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
   the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring and flipping
   left/right or front/back tilt
 - Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the tray menu.
+
+![Settings window](docs/images/settings.png)
 
 ## Compatibility
 
