@@ -10,16 +10,16 @@ namespace PenOverlay;
 /// <summary>User-adjustable settings, persisted as settings.json next to the executable.</summary>
 sealed class Settings
 {
-    public double Opacity { get; set; } = 0.75;          // 0..1
-    public double Scale { get; set; } = 2.0;             // pen size multiplier
-    public double CameraElevation { get; set; } = 55;    // degrees above the surface (90 = straight down)
-    public double Smoothing { get; set; } = 0.6;         // 0..1, higher = snappier
+    public double Opacity { get; set; } = 0.93;          // 0..1
+    public double Scale { get; set; } = 1.3;             // pen size multiplier
+    public double CameraElevation { get; set; } = 80;    // degrees above the surface (90 = straight down)
+    public double Smoothing { get; set; } = 0.24;        // 0..1, higher = snappier
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
-    public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
+    public double HoldMs { get; set; } = 60;             // keep showing after proximity is lost
     public double LeadMs { get; set; } = 0;              // extrapolate the cursor this far ahead
     public bool AlwaysShow { get; set; }                 // keep the pen visible even with the pen away
     public bool ShowShadow { get; set; } = true;
-    public bool ShowPressureRing { get; set; } = true;
+    public bool ShowPressureRing { get; set; }
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
     public double TiltOffsetX { get; set; }             // raw tilt the tablet reports when the pen is vertical
