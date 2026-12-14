@@ -37,18 +37,15 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
 
 ### Tilt tests
 
-Two short recordings (34 s each, on Vimeo) of the pen leaning and turning while drawing on a Wacom Intuos Pro M.
+Two short recordings of the pen leaning and turning while drawing on a Wacom Intuos Pro M.
 
-<table>
-  <tr>
-    <td align="center"><a href="https://vimeo.com/1255118386"><img src="docs/images/tilt-test-circular.jpg" width="360" alt="Tilt test: drawing circles (Vimeo)"></a></td>
-    <td align="center"><a href="https://vimeo.com/1255118495"><img src="docs/images/tilt-test-hatching.jpg" width="360" alt="Tilt test: pencil hatching (Vimeo)"></a></td>
-  </tr>
-  <tr>
-    <td align="center">Circles</td>
-    <td align="center">Pencil hatching</td>
-  </tr>
-</table>
+**Circles**
+
+https://github.com/user-attachments/assets/c4fbd8d3-6d0f-4ec5-a98d-2bf38221d6e6
+
+**Pencil hatching**
+
+https://github.com/user-attachments/assets/48a68e85-b6be-489e-b1e4-b008d2813693
 
 ![Settings window](docs/images/settings.png)
 
