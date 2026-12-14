@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace PenOverlay;
+
+/// <summary>Latest pen state, updated from raw HID digitizer reports.</summary>
+sealed class PenState
+{
+    public bool InRange;
+    public bool Tip;
+    public bool Eraser;
+    public double Pressure;   // 0..1
+    public double TiltX;      // degrees, + = leaning right
+    public double TiltY;      // degrees, + = leaning toward the user
+    public bool HasTilt;
+    public long LastReportTick;
+    public long ReportCount;
+}
+
+/// <summary>
+/// Reads the pen through Raw Input (HID digitizer page 0x0D) with RIDEV_INPUTSINK.
+/// This only observes reports, so it never takes pen data away from the drawing app
+/// (unlike opening a second Wintab context).
+/// </summary>
+sealed unsafe class PenInput
+{
+    const ushort PageDigitizer = 0x0D;
+    const ushort UsagePressure = 0x30, UsageInRange = 0x32, UsageInvert = 0x3C, UsageXTilt = 0x3D,
+                 UsageYTilt = 0x3E, UsageTip = 0x42, UsageEraser = 0x45;
+    const int HidpSuccess = 0x00110000;
+
+    sealed class ValueCap { public int LogMin, LogMax, BitSize; }
+
+    sealed class Device
+    {
+        public IntPtr Preparsed;
+        public string Name = "";
+        public Dictionary<ushort, ValueCap> Caps = new();
+    }
+
+    readonly Dictionary<IntPtr, Device?> _devices = new();
+    byte[] _buf = new byte[1024];
+    readonly ushort[] _usages = new ushort[32];
+
+    public PenState State { get; } = new();
+
+    public void Register(IntPtr hwnd)
+    {
+        var rid = new RAWINPUTDEVICE[]
+        {
+            new() { usUsagePage = PageDigitizer, usUsage = 0x02, dwFlags = RIDEV_INPUTSINK, hwndTarget = hwnd }, // Pen
+            new() { usUsagePage = PageDigitizer, usUsage = 0x01, dwFlags = RIDEV_INPUTSINK, hwndTarget = hwnd }, // Digitizer
+        };
+        if (!RegisterRawInputDevices(rid, (uint)rid.Length, (uint)sizeof(RAWINPUTDEVICE)))
+            Log.Write($"RegisterRawInputDevices failed: {Marshal.GetLastWin32Error()}");
+        else
+            Log.Write("Raw input registered for HID digitizer page 0x0D");
+    }
+
+    /// <summary>Logs every HID digitizer device and its value caps (diagnostics).</summary>
+    public void LogDevices()
+    {
+        uint count = 0;
+        GetRawInputDeviceList(null, ref count, (uint)sizeof(RAWINPUTDEVICELIST));
+        var list = new RAWINPUTDEVICELIST[count];
+        GetRawInputDeviceList(list, ref count, (uint)sizeof(RAWINPUTDEVICELIST));
+        var info = stackalloc byte[32];
+        foreach (var d in list)
+        {
+            if (d.dwType != 2) continue; // RIM_TYPEHID
+            *(uint*)info = 32;
+            uint size = 32;
+            if ((int)GetRawInputDeviceInfo(d.hDevice, RIDI_DEVICEINFO, (IntPtr)info, ref size) <= 0) continue;
+            ushort page = *(ushort*)(info + 20), usage = *(ushort*)(info + 22);
+            if (page != PageDigitizer) continue;
+            var dev = GetDevice(d.hDevice);
+            Log.Write($"Digitizer device usage=0x{usage:X2} vid={*(uint*)(info + 8):X4} pid={*(uint*)(info + 12):X4} {dev?.Name}");
+            if (dev == null) continue;
+            foreach (var kv in dev.Caps)
+                Log.Write($"   value usage 0x{kv.Key:X2}: logical {kv.Value.LogMin}..{kv.Value.LogMax}, {kv.Value.BitSize} bits");
+        }
+    }
+
+    public void HandleRawInput(IntPtr lParam)
+    {
+        const int headerSize = 24; // RAWINPUTHEADER on x64
+        uint size = 0;
+        GetRawInputData(lParam, RID_INPUT, IntPtr.Zero, ref size, headerSize);
+        if (size == 0) return;
+        if (size > _buf.Length) _buf = new byte[size];
+        fixed (byte* p = _buf)
+        {
+            if (GetRawInputData(lParam, RID_INPUT, (IntPtr)p, ref size, headerSize) != size) return;
+            if (*(uint*)p != 2) return; // RIM_TYPEHID
+            IntPtr hDevice = *(IntPtr*)(p + 8);
+            var dev = GetDevice(hDevice);
+            if (dev == null) return;
+            uint sizeHid = *(uint*)(p + headerSize), n = *(uint*)(p + headerSize + 4);
+            byte* data = p + headerSize + 8;
+            for (uint i = 0; i < n; i++)
+                ParseReport(dev, data + i * sizeHid, sizeHid);
+        }
+    }
+
+    void ParseReport(Device dev, byte* report, uint len)
+    {
+        var s = State;
+        bool any = false;
+
+        fixed (ushort* u = _usages)
+        {
+            uint ulen = (uint)_usages.Length;
+            if (HidP_GetUsages(0, PageDigitizer, 0, u, ref ulen, dev.Preparsed, report, len) == HidpSuccess)
+            {
+                bool tip = false, inRange = false, invert = false, eraserTip = false;
+                for (int i = 0; i < ulen; i++)
+                {
+                    if (u[i] == UsageTip) tip = true;
+                    else if (u[i] == UsageInRange) inRange = true;
+                    else if (u[i] == UsageInvert) invert = true;
+                    else if (u[i] == UsageEraser) eraserTip = true;
+                }
+                s.Tip = tip || eraserTip;
+                s.Eraser = invert || eraserTip;
+                s.InRange = inRange || s.Tip;
+                any = true;
+            }
+        }
+
+        if (TryValue(dev, UsagePressure, report, len, out int pr, out var pc))
+        {
+            s.Pressure = pc.LogMax > 0 ? Math.Clamp(pr / (double)pc.LogMax, 0, 1) : 0;
+            any = true;
+        }
+        if (TryValue(dev, UsageXTilt, report, len, out int tx, out var txc) &&
+            TryValue(dev, UsageYTilt, report, len, out int ty, out var tyc))
+        {
+            s.TiltX = ToDegrees(tx, txc);
+            s.TiltY = ToDegrees(ty, tyc);
+            s.HasTilt = true;
+            any = true;
+        }
+
+        if (any)
+        {
+            s.LastReportTick = Environment.TickCount64;
+            if (s.ReportCount++ == 0)
+                Log.Write($"First pen report: tilt={(s.HasTilt ? $"{s.TiltX:F1},{s.TiltY:F1}" : "n/a")} pressure={s.Pressure:F2} from {dev.Name}");
+        }
+    }
+
+    static double ToDegrees(int v, ValueCap c)
+    {
+        int maxAbs = Math.Max(Math.Abs(c.LogMin), Math.Abs(c.LogMax));
+        return maxAbs > 360 ? v / 100.0 : v; // hundredths of a degree vs. plain degrees
+    }
+
+    bool TryValue(Device dev, ushort usage, byte* report, uint len, out int value, out ValueCap cap)
+    {
+        value = 0;
+        if (!dev.Caps.TryGetValue(usage, out cap!)) return false;
+        if (HidP_GetUsageValue(0, PageDigitizer, 0, usage, out uint raw, dev.Preparsed, report, len) != HidpSuccess)
+            return false;
+        if (cap.LogMin < 0 && cap.BitSize is > 0 and < 32 && (raw & (1u << (cap.BitSize - 1))) != 0)
+            raw |= ~0u << cap.BitSize; // sign-extend
+        value = (int)raw;
+        return true;
+    }
+
+    Device? GetDevice(IntPtr h)
+    {
+        if (_devices.TryGetValue(h, out var cached)) return cached;
+        Device? dev = null;
+        uint size = 0;
+        GetRawInputDeviceInfo(h, RIDI_PREPARSEDDATA, IntPtr.Zero, ref size);
+        if (size > 0)
+        {
+            IntPtr pp = Marshal.AllocHGlobal((int)size);
+            if ((int)GetRawInputDeviceInfo(h, RIDI_PREPARSEDDATA, pp, ref size) > 0)
+            {
+                dev = new Device { Preparsed = pp };
+                ReadValueCaps(dev);
+                uint nameLen = 0;
+                GetRawInputDeviceInfo(h, RIDI_DEVICENAME, IntPtr.Zero, ref nameLen);
+                if (nameLen > 0)
+                {
+                    var sb = new char[nameLen + 1];
+                    fixed (char* np = sb)
+                        if ((int)GetRawInputDeviceInfo(h, RIDI_DEVICENAME, (IntPtr)np, ref nameLen) > 0)
+                            dev.Name = new string(np);
+                }
+            }
+            else Marshal.FreeHGlobal(pp);
+        }
+        _devices[h] = dev;
+        return dev;
+    }
+
+    static void ReadValueCaps(Device dev)
+    {
+        const int capSize = 72; // sizeof(HIDP_VALUE_CAPS)
+        var caps = stackalloc byte[64]; // HIDP_CAPS
+        if (HidP_GetCaps(dev.Preparsed, caps) != HidpSuccess) return;
+        ushort nVal = *(ushort*)(caps + 48); // NumberInputValueCaps
+        if (nVal == 0) return;
+        var vc = new byte[nVal * capSize];
+        fixed (byte* v = vc)
+        {
+            ushort cnt = nVal;
+            if (HidP_GetValueCaps(0, v, ref cnt, dev.Preparsed) != HidpSuccess) return;
+            for (int i = 0; i < cnt; i++)
+            {
+                byte* c = v + i * capSize;
+                if (*(ushort*)c != PageDigitizer) continue;
+                var cap = new ValueCap
+                {
+                    BitSize = *(ushort*)(c + 18),
+                    LogMin = *(int*)(c + 40),
+                    LogMax = *(int*)(c + 44),
+                };
+                bool isRange = c[12] != 0;
+                int uMin = *(ushort*)(c + 56), uMax = isRange ? *(ushort*)(c + 58) : uMin;
+                for (int us = uMin; us <= uMax; us++) dev.Caps[(ushort)us] = cap;
+            }
+        }
+    }
+
+    // ---- P/Invoke ----
+    const uint RIDEV_INPUTSINK = 0x00000100;
+    const uint RID_INPUT = 0x10000003;
+    const uint RIDI_PREPARSEDDATA = 0x20000005, RIDI_DEVICENAME = 0x20000007, RIDI_DEVICEINFO = 0x2000000b;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RAWINPUTDEVICE { public ushort usUsagePage, usUsage; public uint dwFlags; public IntPtr hwndTarget; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RAWINPUTDEVICELIST { public IntPtr hDevice; public uint dwType; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
+    [DllImport("user32.dll")]
+    static extern uint GetRawInputData(IntPtr hRawInput, uint cmd, IntPtr data, ref uint size, uint headerSize);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetRawInputDeviceInfoW")]
+    static extern uint GetRawInputDeviceInfo(IntPtr hDevice, uint cmd, IntPtr data, ref uint size);
+    [DllImport("user32.dll")]
+    static extern uint GetRawInputDeviceList([Out] RAWINPUTDEVICELIST[]? list, ref uint count, uint size);
+
+    [DllImport("hid.dll")]
+    static extern int HidP_GetCaps(IntPtr preparsed, byte* caps);
+    [DllImport("hid.dll")]
+    static extern int HidP_GetValueCaps(int reportType, byte* valueCaps, ref ushort length, IntPtr preparsed);
+    [DllImport("hid.dll")]
+    static extern int HidP_GetUsageValue(int reportType, ushort usagePage, ushort linkCollection, ushort usage,
+        out uint value, IntPtr preparsed, byte* report, uint reportLength);
+    [DllImport("hid.dll")]
+    static extern int HidP_GetUsages(int reportType, ushort usagePage, ushort linkCollection, ushort* usageList,
+        ref uint usageLength, IntPtr preparsed, byte* report, uint reportLength);
+}
+
+static class Log
+{
+    static readonly string PathName = System.IO.Path.Combine(AppContext.BaseDirectory, "pen-overlay.log");
+    static readonly object Gate = new();
+    public static void Reset() { try { System.IO.File.WriteAllText(PathName, ""); } catch { } }
+    public static void Write(string msg)
+    {
+        try { lock (Gate) System.IO.File.AppendAllText(PathName, $"{DateTime.Now:HH:mm:ss.fff} {msg}\r\n", Encoding.UTF8); }
+        catch { }
+    }
+}
