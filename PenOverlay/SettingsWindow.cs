@@ -75,7 +75,7 @@ sealed class PillSlider : FrameworkElement
         double barW = Math.Max(inner, maxW * Fraction);
         dc.DrawRoundedRectangle(Theme.Ink, null, new Rect(Pad, Pad, barW, inner), inner / 2, inner / 2);
         var ft = new FormattedText(_format(_value), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(Theme.Mono, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal), 15, Theme.Ink,
+            new Typeface(Theme.Mono, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal), 13, Theme.Ink,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawText(ft, new Point(w - 16 - ft.Width, (h - ft.Height) / 2));
     }
@@ -207,7 +207,7 @@ sealed class SettingsWindow : Window
         DockPanel.SetDock(close, Dock.Right); DockPanel.SetDock(min, Dock.Right); DockPanel.SetDock(reset, Dock.Right);
         min.Margin = new Thickness(20, 0, 10, 0);
         d.Children.Add(close); d.Children.Add(min); d.Children.Add(reset);
-        d.Children.Add(Theme.Text("PEN OVERLAY", 15, Theme.Ink, FontWeights.SemiBold));
+        d.Children.Add(Theme.Text("PEN OVERLAY", 13, Theme.Ink, FontWeights.SemiBold));
         return d;
     }
 
@@ -224,7 +224,7 @@ sealed class SettingsWindow : Window
         var b = new Border
         {
             Background = Theme.Ink, Padding = new Thickness(18, 9, 18, 9), Cursor = Cursors.Hand,
-            Child = Theme.Text(label, 15, Theme.Bg, FontWeights.SemiBold), VerticalAlignment = VerticalAlignment.Center,
+            Child = Theme.Text(label, 13, Theme.Bg, FontWeights.SemiBold), VerticalAlignment = VerticalAlignment.Center,
         };
         Pill(b);
         b.MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -241,7 +241,7 @@ sealed class SettingsWindow : Window
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(Theme.Icon(icon, Theme.Ink));
-        var t = Theme.Text(label, 14, Theme.Muted, FontWeights.Medium); t.Margin = new Thickness(10, 0, 10, 0);
+        var t = Theme.Text(label, 12, Theme.Muted, FontWeights.Medium); t.Margin = new Thickness(10, 0, 10, 0);
         row.Children.Add(t);
         row.Children.Add(Info(tip));
         return row;
@@ -257,8 +257,8 @@ sealed class SettingsWindow : Window
         icon.MouseEnter += (_, _) => { ring.Stroke = bar.Stroke = dot.Fill = Theme.Ink; };
         icon.MouseLeave += (_, _) => { ring.Stroke = bar.Stroke = dot.Fill = Theme.Muted; };
 
-        var text = Theme.Text(tip, 14, Theme.Bg, FontWeights.Medium);
-        text.TextWrapping = TextWrapping.Wrap; text.MaxWidth = 276; text.LineHeight = 20;
+        var text = Theme.Text(tip, 12, Theme.Bg, FontWeights.Medium);
+        text.TextWrapping = TextWrapping.Wrap; text.MaxWidth = 276; text.LineHeight = 18;
         icon.ToolTip = new ToolTip
         {
             Content = new Border { Background = Theme.Ink, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10), Child = text },
@@ -282,7 +282,7 @@ sealed class SettingsWindow : Window
 
     static void Chip(WrapPanel parent, string label, bool on, Action<bool> set)
     {
-        var text = Theme.Text(label, 14, Theme.Ink, FontWeights.Medium);
+        var text = Theme.Text(label, 12, Theme.Ink, FontWeights.Medium);
         var b = new Border { Padding = new Thickness(20, 12, 20, 12), Margin = new Thickness(0, 0, 10, 10), Cursor = Cursors.Hand, Child = text };
         void Paint()
         {
@@ -305,10 +305,10 @@ sealed class SettingsWindow : Window
 
         var head = new DockPanel();
         _liveDot = new Ellipse { Width = 8, Height = 8, Fill = Theme.Ink, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        _live = Theme.Text("LIVE", 14, Theme.Muted, FontWeights.Medium);
+        _live = Theme.Text("LIVE", 12, Theme.Muted, FontWeights.Medium);
         DockPanel.SetDock(_live, Dock.Right);
         head.Children.Add(_live); head.Children.Add(_liveDot);
-        head.Children.Add(Theme.Text("PEN STATUS", 14, Theme.Ink, FontWeights.Bold));
+        head.Children.Add(Theme.Text("PEN STATUS", 12, Theme.Ink, FontWeights.Bold));
         box.Children.Add(head);
         AddSpaced(box, new Border { Height = 1, Background = Theme.LineSoft });
 
@@ -330,10 +330,10 @@ sealed class SettingsWindow : Window
     static TextBlock StatusRow(StackPanel box, string label, bool numeric)
     {
         var row = new DockPanel();
-        var value = numeric ? Theme.Text("0", 15, Theme.Ink, FontWeights.Medium, Theme.Mono) : Theme.Text("-", 15, Theme.Ink, FontWeights.SemiBold);
+        var value = numeric ? Theme.Text("0", 13, Theme.Ink, FontWeights.Medium, Theme.Mono) : Theme.Text("-", 13, Theme.Ink, FontWeights.SemiBold);
         DockPanel.SetDock(value, Dock.Right);
         row.Children.Add(value);
-        row.Children.Add(Theme.Text(label, 14, Theme.Muted, FontWeights.Medium));
+        row.Children.Add(Theme.Text(label, 12, Theme.Muted, FontWeights.Medium));
         AddSpaced(box, row);
         return value;
     }
