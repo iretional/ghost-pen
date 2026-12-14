@@ -17,7 +17,6 @@ sealed class Settings
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
     public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
     public double LeadMs { get; set; } = 0;              // extrapolate the cursor this far ahead
-    public double MotionTrail { get; set; } = 0;         // 0..1 strength of the ghost trail during fast moves (0 = off)
     public bool AlwaysShow { get; set; }                 // keep the pen visible even with the pen away
     public bool ShowShadow { get; set; } = true;
     public bool ShowPressureRing { get; set; } = true;
@@ -103,7 +102,6 @@ sealed class SettingsWindow : Window
         Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
         Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
         Slider("Cursor lead (raise if the pen trails the cursor)", 0, 40, s.LeadMs, v => s.LeadMs = v, v => $"{v:F0} ms");
-        Slider("Motion trail on fast moves (0 = off)", 0, 1, s.MotionTrail, v => s.MotionTrail = v, v => v < 0.005 ? "off" : $"{v * 100:F0}%");
         Check("Always show pen (also while using the mouse)", s.AlwaysShow, v => s.AlwaysShow = v);
         Check("Show shadow", s.ShowShadow, v => s.ShowShadow = v);
         Check("Show pressure ring", s.ShowPressureRing, v => s.ShowPressureRing = v);
