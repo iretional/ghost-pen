@@ -263,6 +263,18 @@ sealed class PenVisual : FrameworkElement
 
     static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
+    bool _wasActive;
+    long _lastStepTs;
+    double _dtx, _dty; // filtered tilt speed, deg/s
+
+    static double OneEuro(double prev, double raw, ref double dPrev, double dt, double minCutoff, double beta)
+    {
+        static double Alpha(double cutoff, double dt) { double tau = 1 / (2 * Math.PI * cutoff); return dt / (dt + tau); }
+        double d = (raw - prev) / dt;
+        dPrev += (d - dPrev) * Alpha(1.0, dt);
+        return prev + (raw - prev) * Alpha(minCutoff + beta * Math.Abs(dPrev), dt);
+    }
+
     /// <summary>Advances smoothing; returns true while the pen is visible.</summary>
     public bool Step()
     {
@@ -270,6 +282,7 @@ sealed class PenVisual : FrameworkElement
         long now = Environment.TickCount64;
         bool active = _s.InRange && now - _s.LastReportTick < TimeoutMs;
         if (active) _lastActiveTick = now;
+        long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
         // Near the edge of hover range the tablet drops in and out of proximity many times a
         // second; hold the pen through short dropouts and fade out slowly instead of blinking.
         bool show = cfg.AlwaysShow || now - _lastActiveTick < Math.Max(cfg.HoldMs, 50);
@@ -277,17 +290,32 @@ sealed class PenVisual : FrameworkElement
         if (_alpha < 0.005) _alpha = 0;
         if (active)
         {
-            double k = Math.Clamp(cfg.Smoothing, 0.02, 1);
+            // The tablet reports tilt in whole degrees, and one degree moves the far end of the pen
+            // by ~10 px, so following the raw value shows every step. A plain low-pass hides the
+            // steps only by adding lag, so use a speed-adaptive ("1 euro") filter: heavy smoothing
+            // while the tilt changes slowly (where the steps show), almost none while it changes fast.
+            double dt = Math.Clamp((nowTs - _lastStepTs) / (double)System.Diagnostics.Stopwatch.Frequency, 0.001, 0.1);
             double rx = _s.TiltX - cfg.TiltOffsetX, ry = _s.TiltY - cfg.TiltOffsetY;
-            _tx += ((cfg.FlipTiltX ? -rx : rx) - _tx) * k;
-            _ty += ((cfg.FlipTiltY ? -ry : ry) - _ty) * k;
+            if (cfg.FlipTiltX) rx = -rx;
+            if (cfg.FlipTiltY) ry = -ry;
+            if (!_wasActive) { _tx = rx; _ty = ry; _dtx = _dty = 0; } // pen just arrived: no glide from the old pose
+            else
+            {
+                double r = Math.Clamp(cfg.Smoothing, 0, 1);
+                double minCut = 0.4 + 2.6 * r, beta = 0.04 + 0.26 * r;   // Hz, Hz per deg/s
+                _tx = OneEuro(_tx, rx, ref _dtx, dt, minCut, beta);
+                _ty = OneEuro(_ty, ry, ref _dty, dt, minCut, beta);
+            }
             _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
             _lift += ((_s.Tip ? 0 : _s.Hover * cfg.HoverLift) - _lift) * 0.4;
         }
 
+        _wasActive = active;
+        _lastStepTs = nowTs;
+
         // Redrawing the layered window is the expensive part, so only do it when something
         // visible actually changed; following the cursor just moves the window.
-        if (Dirty || Math.Abs(_tx - _dTx) > 0.1 || Math.Abs(_ty - _dTy) > 0.1 ||
+        if (Dirty || Math.Abs(_tx - _dTx) > 0.02 || Math.Abs(_ty - _dTy) > 0.02 ||
             Math.Abs(_pressure - _dPressure) > 0.002 || Math.Abs(_alpha - _dAlpha) > 0.002 ||
             Math.Abs(_lift - _dLift) > 0.1 || _s.Eraser != _dEraser)
         {

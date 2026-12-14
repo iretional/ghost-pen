@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -13,7 +13,7 @@ sealed class Settings
     public double Opacity { get; set; } = 0.75;          // 0..1
     public double Scale { get; set; } = 2.0;             // pen size multiplier
     public double CameraElevation { get; set; } = 55;    // degrees above the surface (90 = straight down)
-    public double Smoothing { get; set; } = 0.92;        // 0..1, higher = snappier
+    public double Smoothing { get; set; } = 0.6;         // 0..1, higher = snappier
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
     public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
     public double LeadMs { get; set; } = 0;              // extrapolate the cursor this far ahead
@@ -74,8 +74,8 @@ sealed class SettingsWindow : Window
             var p = PenState.Shared; var c = Settings.Current;
             bool live = p.InRange && Environment.TickCount64 - p.LastReportTick < 500;
             _readout.Text = live
-                ? $"Raw tilt  X {p.TiltX,4:F0}°  Y {p.TiltY,4:F0}°   (offset X {c.TiltOffsetX:F0}°  Y {c.TiltOffsetY:F0}°)"
-                : $"Raw tilt  (pen not in range)   (offset X {c.TiltOffsetX:F0}°  Y {c.TiltOffsetY:F0}°)";
+                ? $"Raw tilt  X {p.TiltX,4:F0}째  Y {p.TiltY,4:F0}째   (offset X {c.TiltOffsetX:F0}째  Y {c.TiltOffsetY:F0}째)"
+                : $"Raw tilt  (pen not in range)   (offset X {c.TiltOffsetX:F0}째  Y {c.TiltOffsetY:F0}째)";
         };
         readoutTimer.Start();
 
@@ -97,7 +97,7 @@ sealed class SettingsWindow : Window
         var s = Settings.Current;
         Slider("Opacity", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
         Slider("Pen size", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}x");
-        Slider("View angle (90° = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°");
+        Slider("View angle (90째 = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}째");
         Slider("Responsiveness (lower = smoother)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
         Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
         Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
@@ -117,11 +117,11 @@ sealed class SettingsWindow : Window
         {
             int left = 3;
             calib.IsEnabled = false;
-            calib.Content = $"Hold the pen vertical… {left}";
+            calib.Content = $"Hold the pen vertical??{left}";
             var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             t.Tick += (_, _) =>
             {
-                if (--left > 0) { calib.Content = $"Hold the pen vertical… {left}"; return; }
+                if (--left > 0) { calib.Content = $"Hold the pen vertical??{left}"; return; }
                 t.Stop();
                 var p = PenState.Shared;
                 bool ok = p.InRange && p.HasTilt && Environment.TickCount64 - p.LastReportTick < 500;
