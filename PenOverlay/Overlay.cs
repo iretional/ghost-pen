@@ -12,8 +12,12 @@ static class Program
     static void Main()
     {
         Log.Reset();
+        Settings.Load();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += (_, e) => Log.Write("Unhandled: " + e.Exception);
+
+        var settingsWindow = new SettingsWindow();
+        void ShowSettings() { settingsWindow.Show(); settingsWindow.Activate(); }
 
         using var tray = new System.Windows.Forms.NotifyIcon
         {
@@ -22,21 +26,24 @@ static class Program
             Visible = true,
         };
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("종료 (Exit)", null, (_, _) => app.Shutdown());
+        menu.Items.Add("설정…", null, (_, _) => ShowSettings());
+        menu.Items.Add("종료", null, (_, _) => app.Shutdown());
         tray.ContextMenuStrip = menu;
+        tray.DoubleClick += (_, _) => ShowSettings();
 
         new OverlayWindow().Show();
+        ShowSettings();
         app.Run();
+        Settings.Save();
     }
 }
 
 /// <summary>
-/// Small transparent, topmost, click-through window that follows the cursor.
+/// Transparent, topmost, click-through window that follows the cursor.
 /// The pen tip sits at the window centre, i.e. exactly on the system cursor.
 /// </summary>
 sealed class OverlayWindow : Window
 {
-    const double SizeDip = 720;
     readonly PenInput _input = new();
     readonly PenVisual _visual;
     IntPtr _hwnd;
@@ -50,10 +57,14 @@ sealed class OverlayWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         ResizeMode = ResizeMode.NoResize;
-        Width = Height = SizeDip;
         Left = Top = -10000;
         Content = _visual = new PenVisual(_input.State);
+        ApplySize();
+        Settings.Changed += () => { ApplySize(); _visual.Dirty = true; };
     }
+
+    // The pen can point in any direction from the centre, so the window is twice its reach.
+    void ApplySize() => Width = Height = 2 * (PenVisual.Reach(Settings.Current) + 30);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -92,30 +103,30 @@ sealed class OverlayWindow : Window
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }
 
-/// <summary>Draws the virtual pen from the current <see cref="PenState"/>.</summary>
+/// <summary>Draws the virtual pen from the current <see cref="PenState"/> and <see cref="Settings"/>.</summary>
 sealed class PenVisual : FrameworkElement
 {
-    // ---- look & feel (tweak here) ----
-    const double PenLength = 300;        // DIPs, on-screen length of an un-foreshortened pen
-    const double PenWidth = 13;
-    const double ConeLength = 30;
-    const double CameraElevationDeg = 55; // viewing angle above the tablet surface (90 = straight down)
-    const double PenOpacity = 0.25;       // overall opacity of the virtual pen
-    const double HoverLift = 0;           // DIPs the pen floats above its shadow at maximum hover height (0 = always on the surface)
-    const double Smoothing = 0.35;        // 0..1, higher = snappier
-    const int TimeoutMs = 250;            // hide if no report for this long
+    // Base dimensions in DIPs at scale 1.0.
+    const double PenLength = 300, PenWidth = 13, ConeLength = 30;
+    const int TimeoutMs = 250; // treat the pen as gone if no report for this long
 
-    const int HoldMs = 600;               // keep showing this long after proximity is lost
+    /// <summary>How far from the tip the drawing can extend, in DIPs.</summary>
+    public static double Reach(Settings s) => PenLength * s.Scale + s.HoverLift;
 
     readonly PenState _s;
     long _lastActiveTick = -100000;
     double _tx, _ty, _pressure, _alpha, _lift;
+    double _dTx, _dTy, _dPressure, _dAlpha, _dLift; // values at the last redraw
+    bool _dEraser;
 
-    static readonly Brush Body = Frozen(Color.FromArgb(225, 45, 48, 54));
-    static readonly Brush BodyEraser = Frozen(Color.FromArgb(225, 200, 110, 120));
-    static readonly Brush Outline = Frozen(Color.FromArgb(200, 245, 245, 245));
-    static readonly Brush Shadow = Frozen(Color.FromArgb(60, 0, 0, 0));
-    static readonly Brush Accent = Frozen(Color.FromArgb(230, 60, 160, 255));
+    /// <summary>Set to force a redraw (e.g. after a settings change).</summary>
+    public bool Dirty;
+
+    static readonly Brush Body = Frozen(Color.FromArgb(235, 45, 48, 54));
+    static readonly Brush BodyEraser = Frozen(Color.FromArgb(235, 200, 110, 120));
+    static readonly Brush Outline = Frozen(Color.FromArgb(220, 245, 245, 245));
+    static readonly Brush Shadow = Frozen(Color.FromArgb(70, 0, 0, 0));
+    static readonly Brush Accent = Frozen(Color.FromArgb(240, 60, 160, 255));
 
     public PenVisual(PenState s) { _s = s; IsHitTestVisible = false; }
 
@@ -124,30 +135,43 @@ sealed class PenVisual : FrameworkElement
     /// <summary>Advances smoothing; returns true while the pen is visible.</summary>
     public bool Step()
     {
+        var cfg = Settings.Current;
         long now = Environment.TickCount64;
         bool active = _s.InRange && now - _s.LastReportTick < TimeoutMs;
         if (active) _lastActiveTick = now;
         // Near the edge of hover range the tablet drops in and out of proximity many times a
         // second; hold the pen through short dropouts and fade out slowly instead of blinking.
-        bool show = now - _lastActiveTick < HoldMs;
-        bool wasVisible = _alpha > 0.01;
+        bool show = now - _lastActiveTick < Math.Max(cfg.HoldMs, 50);
         _alpha += ((show ? 1 : 0) - _alpha) * (show ? 0.4 : 0.08);
+        if (_alpha < 0.005) _alpha = 0;
         if (active)
         {
-            _tx += (_s.TiltX - _tx) * Smoothing;
-            _ty += (_s.TiltY - _ty) * Smoothing;
+            double k = Math.Clamp(cfg.Smoothing, 0.02, 1);
+            _tx += ((cfg.FlipTiltX ? -_s.TiltX : _s.TiltX) - _tx) * k;
+            _ty += ((cfg.FlipTiltY ? -_s.TiltY : _s.TiltY) - _ty) * k;
             _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
-            _lift += ((_s.Tip ? 0 : _s.Hover * HoverLift) - _lift) * 0.4;
+            _lift += ((_s.Tip ? 0 : _s.Hover * cfg.HoverLift) - _lift) * 0.4;
         }
-        bool visible = _alpha > 0.01;
-        if (visible || wasVisible) InvalidateVisual();
-        return visible;
+
+        // Redrawing the layered window is the expensive part, so only do it when something
+        // visible actually changed; following the cursor just moves the window.
+        if (Dirty || Math.Abs(_tx - _dTx) > 0.05 || Math.Abs(_ty - _dTy) > 0.05 ||
+            Math.Abs(_pressure - _dPressure) > 0.002 || Math.Abs(_alpha - _dAlpha) > 0.002 ||
+            Math.Abs(_lift - _dLift) > 0.1 || _s.Eraser != _dEraser)
+        {
+            Dirty = false;
+            (_dTx, _dTy, _dPressure, _dAlpha, _dLift, _dEraser) = (_tx, _ty, _pressure, _alpha, _lift, _s.Eraser);
+            InvalidateVisual();
+        }
+        return _alpha > 0;
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (_alpha <= 0.01) return;
-        dc.PushOpacity(_alpha * PenOpacity);
+        if (_alpha <= 0) return;
+        var cfg = Settings.Current;
+        double scale = cfg.Scale, width = PenWidth * scale;
+        dc.PushOpacity(_alpha * Math.Clamp(cfg.Opacity, 0, 1));
 
         var tip = new Point(ActualWidth / 2, ActualHeight / 2);
 
@@ -157,14 +181,17 @@ sealed class PenVisual : FrameworkElement
         double len = Math.Sqrt(ax * ax + ay * ay + 1);
         double dx = ax / len, dy = ay / len, dz = 1 / len;
 
-        // Oblique projection: looking down at the surface from CameraElevationDeg.
-        double el = CameraElevationDeg * Math.PI / 180;
-        var axis = new Vector(dx, dy * Math.Sin(el) - dz * Math.Cos(el)) * PenLength;
-        var ground = new Vector(dx, dy * Math.Sin(el)) * PenLength; // shadow = footprint on the surface
+        // Oblique projection: looking down at the surface from the camera elevation.
+        double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
+        var axis = new Vector(dx, dy * Math.Sin(el) - dz * Math.Cos(el)) * (PenLength * scale);
+        var ground = new Vector(dx, dy * Math.Sin(el)) * (PenLength * scale); // shadow = footprint on the surface
 
-        // Shadow stays on the surface at the cursor; the pen floats above it while hovering.
-        var shadowPen = new Pen(Shadow, PenWidth) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        dc.DrawLine(shadowPen, tip + new Vector(3, 3), tip + ground + new Vector(3, 3));
+        if (cfg.ShowShadow)
+        {
+            var shadowPen = new Pen(Shadow, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var off = new Vector(3, 3) * scale;
+            dc.DrawLine(shadowPen, tip + off, tip + ground + off);
+        }
 
         var penTip = tip + new Vector(0, -_lift);
         double axisLen = axis.Length;
@@ -172,21 +199,21 @@ sealed class PenVisual : FrameworkElement
         {
             var dir = axis / axisLen;
             var perp = new Vector(-dir.Y, dir.X);
-            double cone = Math.Min(ConeLength, axisLen * 0.4);
+            double cone = Math.Min(ConeLength * scale, axisLen * 0.4);
             var neck = penTip + dir * cone;
             var tail = penTip + axis;
             var body = _s.Eraser ? BodyEraser : Body;
 
-            var outline = new Pen(Outline, PenWidth + 3) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round };
-            var fill = new Pen(body, PenWidth) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round };
+            var outline = new Pen(Outline, width + 3) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round };
+            var fill = new Pen(body, width) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Round };
             dc.DrawLine(outline, neck, tail);
 
             var g = new StreamGeometry();
             using (var c = g.Open())
             {
                 c.BeginFigure(penTip, true, true);
-                c.LineTo(neck + perp * (PenWidth / 2), true, true);
-                c.LineTo(neck - perp * (PenWidth / 2), true, true);
+                c.LineTo(neck + perp * (width / 2), true, true);
+                c.LineTo(neck - perp * (width / 2), true, true);
             }
             g.Freeze();
             dc.DrawGeometry(body, new Pen(Outline, 1.5), g);
@@ -194,8 +221,11 @@ sealed class PenVisual : FrameworkElement
         }
 
         // Contact / pressure indicator.
-        if (_pressure > 0.005)
-            dc.DrawEllipse(null, new Pen(Accent, 2), tip, 4 + _pressure * 18, (4 + _pressure * 18) * Math.Sin(el));
+        if (cfg.ShowPressureRing && _pressure > 0.005)
+        {
+            double r = (4 + _pressure * 18) * scale;
+            dc.DrawEllipse(null, new Pen(Accent, 2), tip, r, r * Math.Sin(el));
+        }
         dc.DrawEllipse(Accent, null, tip, 2, 2);
 
         dc.Pop();

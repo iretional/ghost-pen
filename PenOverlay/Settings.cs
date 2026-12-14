@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace PenOverlay;
+
+/// <summary>User-adjustable settings, persisted as settings.json next to the executable.</summary>
+sealed class Settings
+{
+    public double Opacity { get; set; } = 0.75;          // 0..1
+    public double Scale { get; set; } = 2.0;             // pen size multiplier
+    public double CameraElevation { get; set; } = 55;    // degrees above the surface (90 = straight down)
+    public double Smoothing { get; set; } = 0.35;        // 0..1, higher = snappier
+    public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
+    public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
+    public bool ShowShadow { get; set; } = true;
+    public bool ShowPressureRing { get; set; } = true;
+    public bool FlipTiltX { get; set; }
+    public bool FlipTiltY { get; set; }
+
+    public static Settings Current { get; private set; } = new();
+    public static event Action? Changed;
+
+    static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "settings.json");
+    static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    public static void Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+        }
+        catch (Exception e) { Log.Write("Settings load failed: " + e.Message); }
+    }
+
+    public static void Save()
+    {
+        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpts)); }
+        catch (Exception e) { Log.Write("Settings save failed: " + e.Message); }
+    }
+
+    public static void Reset() { Current = new Settings(); Changed?.Invoke(); }
+    public static void NotifyChanged() => Changed?.Invoke();
+}
+
+/// <summary>Settings window; every change is applied to the overlay immediately.</summary>
+sealed class SettingsWindow : Window
+{
+    readonly StackPanel _panel = new() { Margin = new Thickness(18) };
+
+    public SettingsWindow()
+    {
+        Title = "Pen Overlay 설정";
+        Width = 400;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Content = _panel;
+        Build();
+        Closing += (_, e) =>
+        {
+            Settings.Save();
+            e.Cancel = true; Hide(); // closing just hides to the tray (ignored on app shutdown)
+        };
+    }
+
+    void Build()
+    {
+        _panel.Children.Clear();
+        var s = Settings.Current;
+        Slider("불투명도", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
+        Slider("펜 크기", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}배");
+        Slider("시점 각도 (90° = 수직으로 내려다봄)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°");
+        Slider("반응 속도 (낮을수록 부드럽게)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
+        Slider("호버 시 띄우는 높이", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
+        Slider("신호 끊김 후 유지 시간", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
+        Check("그림자 표시", s.ShowShadow, v => s.ShowShadow = v);
+        Check("필압 링 표시", s.ShowPressureRing, v => s.ShowPressureRing = v);
+        Check("기울기 좌우 반전", s.FlipTiltX, v => s.FlipTiltX = v);
+        Check("기울기 앞뒤 반전", s.FlipTiltY, v => s.FlipTiltY = v);
+
+        var reset = new Button { Content = "기본값으로", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        reset.Click += (_, _) => { Settings.Reset(); Build(); Settings.Save(); };
+        _panel.Children.Add(reset);
+        _panel.Children.Add(new TextBlock
+        {
+            Text = "변경 사항은 바로 적용되고 자동 저장됩니다. 창을 닫아도 앱은 트레이에서 계속 실행됩니다.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, Margin = new Thickness(0, 12, 0, 0),
+        });
+    }
+
+    void Slider(string label, double min, double max, double value, Action<double> set, Func<double, string> fmt)
+    {
+        var head = new DockPanel { Margin = new Thickness(0, 8, 0, 2) };
+        var val = new TextBlock { Text = fmt(value), FontWeight = FontWeights.SemiBold };
+        DockPanel.SetDock(val, Dock.Right);
+        head.Children.Add(val);
+        head.Children.Add(new TextBlock { Text = label });
+        var slider = new Slider { Minimum = min, Maximum = max, Value = value };
+        slider.ValueChanged += (_, e) =>
+        {
+            set(e.NewValue);
+            val.Text = fmt(e.NewValue);
+            Settings.NotifyChanged();
+        };
+        _panel.Children.Add(head);
+        _panel.Children.Add(slider);
+    }
+
+    void Check(string label, bool value, Action<bool> set)
+    {
+        var cb = new CheckBox { Content = label, IsChecked = value, Margin = new Thickness(0, 10, 0, 0) };
+        cb.Checked += (_, _) => { set(true); Settings.NotifyChanged(); };
+        cb.Unchecked += (_, _) => { set(false); Settings.NotifyChanged(); };
+        _panel.Children.Add(cb);
+    }
+}

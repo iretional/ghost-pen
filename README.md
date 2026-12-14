@@ -17,8 +17,14 @@
 dotnet run --project PenOverlay -c Release
 ```
 
-종료는 트레이 아이콘 우클릭 → 종료. 진단 로그는 실행 파일 옆 `pen-overlay.log`.
+단일 실행 파일로 만들려면(`dist/PenOverlay.exe`, .NET 9 데스크톱 런타임 필요):
 
-## 조정
+```powershell
+dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
+```
 
-`PenOverlay/Overlay.cs`의 `PenVisual` 상단 상수(펜 길이, 시점 각도, 스무딩 등).
+## 설정
+
+실행하면 설정 창이 뜬다. 닫아도 앱은 트레이에서 계속 실행되며, 트레이 아이콘 더블클릭 또는 우클릭 → 설정…으로 다시 연다. 종료는 트레이 우클릭 → 종료.
+
+불투명도, 펜 크기, 시점 각도, 반응 속도, 호버 높이, 신호 끊김 후 유지 시간, 그림자·필압 링 표시, 기울기 반전을 조정할 수 있고 변경 즉시 반영된다. 값은 실행 파일 옆 `settings.json`에 저장된다. 진단 로그는 같은 위치의 `pen-overlay.log`.
