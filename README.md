@@ -4,7 +4,9 @@ Ghost Pen draws a virtual pen on your screen, right at the cursor, that follows 
 tablet: its **tilt**, **pressure** and **hover height**. It's made for drawing tutorials, streams and screen
 recordings, so viewers can see how the pen is held, not just where the cursor goes.
 
-https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
+[![Ghost Pen demo video: drawing a cat while the virtual pen follows the real one (Vimeo)](docs/images/demo-video.jpg)](https://vimeo.com/1255079249)
+
+*Click to watch the demo on Vimeo (46 s).*
 
 > **Status: early preview (0.2.0).** It works well on the one tablet it was built with. I'm looking for
 > people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
@@ -34,6 +36,21 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
   performance logging. **About** shows the version and links.
 - **Update notice:** once a day it asks GitHub for the latest release's version number, and shows an
   **UPDATE** button next to the menu when there's a newer one. Nothing else is sent; turn it off in Advanced.
+
+### Tilt tests
+
+Two short recordings (34 s each, on Vimeo) of the pen leaning and turning while drawing on a Wacom Intuos Pro M.
+
+<table>
+  <tr>
+    <td align="center"><a href="https://vimeo.com/1255118386"><img src="docs/images/tilt-test-circular.jpg" width="360" alt="Tilt test: drawing circles (Vimeo)"></a></td>
+    <td align="center"><a href="https://vimeo.com/1255118495"><img src="docs/images/tilt-test-hatching.jpg" width="360" alt="Tilt test: pencil hatching (Vimeo)"></a></td>
+  </tr>
+  <tr>
+    <td align="center">Circles</td>
+    <td align="center">Pencil hatching</td>
+  </tr>
+</table>
 
 ![Settings window](docs/images/settings.png)
 
