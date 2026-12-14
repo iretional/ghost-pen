@@ -35,4 +35,4 @@ dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:Publis
 
 ## 펜 모양 바꾸기
 
-기본 모양은 `PenOverlay/Assets/pen.svg`입니다. 실행 파일과 같은 폴더에 `pen.svg`를 두면 그 실루엣을 대신 씁니다. 펜촉이 아래 가운데에 오고 펜이 위로 곧게 선 경로 하나여야 합니다. 앱은 이 실루엣을 회전체로 보고 기울기에 맞춰 입체처럼 그립니다.
+펜 모양은 앱에 들어 있는 `PenOverlay/Assets/pen.svg`입니다. 앱은 이 실루엣을 회전체로 보고 기울기에 맞춰 입체처럼 그립니다. (예전에는 실행 파일 옆의 `pen.svg`로 바꿀 수 있었지만 2026-12-14에 뺐습니다.)

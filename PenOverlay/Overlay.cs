@@ -430,9 +430,8 @@ sealed unsafe class Overlay
 }
 
 /// <summary>
-/// The pen silhouette. Loaded from "pen.svg" next to the exe if present, otherwise from the built-in
-/// copy (Assets/pen.svg). The SVG must hold one path drawn with the tip at the bottom centre and the
-/// pen pointing straight up; only M L H V C S Z commands are understood.
+/// The pen silhouette, from the built-in Assets/pen.svg (one path, tip at the bottom centre, pen pointing
+/// straight up; only M L H V C S Z commands are understood).
 /// </summary>
 static class PenShape
 {
@@ -497,17 +496,6 @@ static class PenShape
 
     static GraphicsPath Load()
     {
-        try
-        {
-            string file = System.IO.Path.Combine(AppContext.BaseDirectory, "pen.svg");
-            if (System.IO.File.Exists(file))
-            {
-                var custom = Parse(System.IO.File.ReadAllText(file));
-                Log.Write("Pen shape: pen.svg next to the exe");
-                return custom;
-            }
-        }
-        catch (Exception e) { Log.Write("pen.svg could not be used (" + e.Message + "); using the built-in shape"); }
         using var res = typeof(PenShape).Assembly.GetManifestResourceStream("PenOverlay.Assets.pen.svg")!;
         using var reader = new System.IO.StreamReader(res);
         return Parse(reader.ReadToEnd());
