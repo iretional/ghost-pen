@@ -19,16 +19,21 @@ static class Theme
 
     static Brush B(string hex) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
 
-    public static TextBlock Text(string s, double size, Brush fg, FontWeight weight, FontFamily? family = null) => new()
+    /// <summary>One line of text with Figma's letter spacing (+4 %) and its "auto" line height.</summary>
+    public static SpacedText Text(string s, double size, Brush fg, FontWeight weight, FontFamily? family = null)
     {
-        Text = s, FontSize = size, Foreground = fg, FontWeight = weight, FontFamily = family ?? Sans,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
+        family ??= Sans;
+        bool mono = ReferenceEquals(family, Mono);
+        // Line box heights Figma gives these fonts with line height "auto".
+        double lh = mono ? (size <= 11 ? 15 : Math.Round(size * 1.32)) : Math.Round(size * 1.25);
+        return new SpacedText(s, family, size, weight, fg, 0.04, lh) { VerticalAlignment = VerticalAlignment.Center };
+    }
 
     // Text styles from the Figma file.
-    public static TextBlock Label(string s) => Text(s, 12, Ink, FontWeights.Medium);
-    public static TextBlock Value(string s) => Text(s, 13, Ink, FontWeights.Medium, Mono);
-    public static TextBlock Caption(string s) => Text(s, 11, Muted, FontWeights.Medium, Mono);
+    public static SpacedText Label(string s) => Text(s, 12, Ink, FontWeights.Medium);           // Mono/Label
+    public static SpacedText Value(string s) => Text(s, 13, Ink, FontWeights.Medium, Mono);     // Mono/Value
+    public static SpacedText Caption(string s) => Text(s, 11, Muted, FontWeights.Medium, Mono); // Mono/Caption
+    public static SpacedText Button(string s, Brush fg) => Text(s, 13, fg, FontWeights.SemiBold); // Mono/Button
 
     // 16 x 16 line icons, same drawings as the Figma components "Mono / Icon / ??.
     const string Circle = "M2.5,8 A5.5,5.5 0 1 0 13.5,8 A5.5,5.5 0 1 0 2.5,8 Z";
@@ -55,10 +60,66 @@ static class Theme
     }
 
     /// <summary>Wraps <paramref name="child"/> with a hairline on top and/or bottom (Figma: strokes on one side only).</summary>
+    /// The line sits inside the padding (Figma "inside" stroke), so it does not add to the height.
     public static Border Hairline(UIElement child, bool top = false, bool bottom = false, Thickness padding = default) => new()
     {
-        BorderBrush = Line, BorderThickness = new Thickness(0, top ? 1 : 0, 0, bottom ? 1 : 0), Padding = padding, Child = child,
+        BorderBrush = Line, BorderThickness = new Thickness(0, top ? 1 : 0, 0, bottom ? 1 : 0), Child = child,
+        Padding = new Thickness(padding.Left, Math.Max(0, padding.Top - (top ? 1 : 0)), padding.Right, Math.Max(0, padding.Bottom - (bottom ? 1 : 0))),
     };
+}
+
+/// <summary>
+/// A single line of text drawn character by character, so letter spacing can be applied (WPF's TextBlock
+/// has no letter spacing). Missing glyphs fall back like normal text.
+/// </summary>
+sealed class SpacedText : FrameworkElement
+{
+    string _text;
+    Brush _fg;
+    FontWeight _weight;
+    readonly FontFamily _family;
+    readonly double _size, _spacing, _lineHeight;
+    FormattedText[]? _glyphs;
+    double[] _x = Array.Empty<double>();
+    double _width, _baseline;
+
+    public SpacedText(string text, FontFamily family, double size, FontWeight weight, Brush fg, double spacingEm, double lineHeight)
+    {
+        _text = text; _family = family; _size = size; _weight = weight; _fg = fg; _spacing = spacingEm * size; _lineHeight = lineHeight;
+        SnapsToDevicePixels = true;
+    }
+
+    public string Text { get => _text; set { if (_text == value) return; _text = value; _glyphs = null; InvalidateMeasure(); InvalidateVisual(); } }
+    public Brush Foreground { get => _fg; set { _fg = value; _glyphs = null; InvalidateVisual(); } }
+    public FontWeight FontWeight { get => _weight; set { if (_weight == value) return; _weight = value; _glyphs = null; InvalidateMeasure(); InvalidateVisual(); } }
+
+    void Layout()
+    {
+        if (_glyphs != null) return;
+        double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var face = new Typeface(_family, FontStyles.Normal, _weight, FontStretches.Normal);
+        FormattedText Make(string t) => new(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, _size, _fg, dip);
+        var main = Make("X");
+        _baseline = (_lineHeight - main.Height) / 2 + main.Baseline;
+        // Each character sits where it would in the whole (kerned) string, plus the letter spacing so far.
+        _glyphs = new FormattedText[_text.Length];
+        _x = new double[_text.Length];
+        for (int i = 0; i < _text.Length; i++)
+        {
+            _glyphs[i] = Make(_text[i].ToString());
+            _x[i] = (i == 0 ? 0 : Make(_text[..i]).WidthIncludingTrailingWhitespace) + i * _spacing;
+        }
+        _width = _text.Length == 0 ? 0 : Make(_text).WidthIncludingTrailingWhitespace + (_text.Length - 1) * _spacing;
+    }
+
+    protected override Size MeasureOverride(Size available) { Layout(); return new Size(Math.Ceiling(_width), _lineHeight); }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        Layout();
+        for (int i = 0; i < _glyphs!.Length; i++)
+            dc.DrawText(_glyphs[i], new Point(_x[i], _baseline - _glyphs[i].Baseline));
+    }
 }
 
 /// <summary>
@@ -70,7 +131,7 @@ sealed class NumberInput : Grid
 {
     readonly double _min, _max, _step;
     readonly Func<double, string> _show, _edit;
-    readonly TextBlock _text = Theme.Value("");
+    readonly SpacedText _text = Theme.Value("");
     readonly TextBox _box;
     readonly Border _frame;
     double _value;
@@ -197,7 +258,7 @@ sealed class SettingsWindow : Window
     readonly StackPanel _panel = new() { Margin = new Thickness(PadX, PadY, PadX, PadY) };
 
     // live status
-    TextBlock? _live, _tiltX, _tiltY, _pressure, _contact, _hover, _eraser, _previewTilt;
+    SpacedText? _live, _tiltX, _tiltY, _pressure, _contact, _hover, _eraser, _previewTilt;
     Ellipse? _liveDot;
     Border? _meterFill;
     FrameworkElement? _meter;
@@ -251,6 +312,9 @@ sealed class SettingsWindow : Window
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Settings.Save(); };
         Settings.Changed += () => { saveTimer.Stop(); saveTimer.Start(); };
 
+        // Esc hides the window; the app keeps running (reopen from the tray icon).
+        KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { Settings.Save(); Hide(); e.Handled = true; } };
+
         Closing += (_, e) =>
         {
             Settings.Save();
@@ -296,7 +360,7 @@ sealed class SettingsWindow : Window
         Slider(track, Theme.Prediction, "CURSOR PREDICTION TIME", "Draws the pen where a moving cursor will be this many ms ahead (0-10). Raise it if the pen trails behind.",
             0, 10, 0.1, s.PredictionMs, v => s.PredictionMs = v, v => $"{v:F1} MS", v => $"{v:F1}", v => $"{v:F0} MS");
 
-        var display = Section(right, 14, top: true);
+        var display = Section(right, 14, top: false);
         AddSpaced(display, TitleRow(Theme.Display, "DISPLAY", "Extra marks drawn with the pen, and fixes for tilt that leans the wrong way."));
         var chips = new WrapPanel { Margin = new Thickness(0, 0, -10, -10) };
         Chip(chips, "ALWAYS SHOW", s.AlwaysShow, v => s.AlwaysShow = v);
@@ -335,8 +399,8 @@ sealed class SettingsWindow : Window
         DockPanel.SetDock(close, Dock.Right); DockPanel.SetDock(min, Dock.Right); DockPanel.SetDock(reset, Dock.Right);
         min.Margin = new Thickness(24, 0, 10, 0);
         d.Children.Add(close); d.Children.Add(min); d.Children.Add(reset);
-        d.Children.Add(Theme.Text("GHOST PEN", 16, Theme.Ink, FontWeights.SemiBold));
-        return Theme.Hairline(d, bottom: true, padding: new Thickness(0, 0, 0, 16));
+        d.Children.Add(Theme.Text("GHOST PEN", 16, Theme.Ink, FontWeights.Medium));
+        return Theme.Hairline(d, bottom: true, padding: new Thickness(0, 0, 0, 17)); // Figma: 16 + the line
     }
 
     static FrameworkElement WindowButton((string, string?) icon, Action click)
@@ -352,7 +416,7 @@ sealed class SettingsWindow : Window
         var b = new Border
         {
             Background = Theme.Ink, Padding = new Thickness(18, 9, 18, 9), Cursor = Cursors.Hand,
-            Child = Theme.Text(label, 13, Theme.Bg, FontWeights.SemiBold), VerticalAlignment = VerticalAlignment.Center,
+            Child = Theme.Button(label, Theme.Bg), VerticalAlignment = VerticalAlignment.Center,
         };
         b.MouseLeftButtonDown += (_, e) => e.Handled = true;
         b.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
@@ -382,8 +446,11 @@ sealed class SettingsWindow : Window
         icon.MouseEnter += (_, _) => { ring.Stroke = bar.Stroke = dot.Fill = Theme.Ink; };
         icon.MouseLeave += (_, _) => { ring.Stroke = bar.Stroke = dot.Fill = Theme.Muted; };
 
-        var text = Theme.Text(tip, 12, Theme.Bg, FontWeights.Medium);
-        text.TextWrapping = TextWrapping.Wrap; text.MaxWidth = 276; text.LineHeight = 18;
+        var text = new TextBlock
+        {
+            Text = tip, FontFamily = Theme.Sans, FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Theme.Bg, // Mono/Tooltip
+            TextWrapping = TextWrapping.Wrap, MaxWidth = 276, LineHeight = 18, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+        };
         icon.ToolTip = new ToolTip
         {
             Content = new Border { Background = Theme.Ink, CornerRadius = new CornerRadius(2), Padding = new Thickness(12, 10, 12, 10), Child = text },
@@ -415,7 +482,7 @@ sealed class SettingsWindow : Window
         item.Children.Add(row);
 
         // Range under the rail (rail width = row width - 8 - 86).
-        var range = new DockPanel { Margin = new Thickness(0, 8, 94, 0) };
+        var range = new DockPanel { Margin = new Thickness(0, 8, 120, 0) }; // Figma: range is 318 wide
         rangeFmt ??= show;
         var maxText = Theme.Caption(rangeFmt(max)); DockPanel.SetDock(maxText, Dock.Right);
         range.Children.Add(maxText);
@@ -506,25 +573,26 @@ sealed class SettingsWindow : Window
         head.Children.Add(Theme.Text("PEN STATUS", 12, Theme.Ink, FontWeights.Bold));
         box.Children.Add(head);
 
-        _tiltX = StatusRow(box, "TILT X");
-        _tiltY = StatusRow(box, "TILT Y");
+        _tiltX = StatusRow(box, "TILT X", line: false);
+        _tiltY = StatusRow(box, "TILT Y", line: false);
         _pressure = StatusRow(box, "PRESSURE", line: false, bottomPad: 6);
         var meter = new Grid { Height = 2 };
         meter.Children.Add(new Border { Background = Theme.Line });
         _meterFill = new Border { Background = Theme.Ink, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
         meter.Children.Add(_meterFill);
         _meter = meter;
-        box.Children.Add(Theme.Hairline(meter, bottom: true, padding: new Thickness(0, 0, 0, 12)));
-        _contact = StatusRow(box, "CONTACT");
-        _hover = StatusRow(box, "HOVER DISTANCE");
+        meter.Margin = new Thickness(0, 0, 0, 12);
+        box.Children.Add(meter);
+        _contact = StatusRow(box, "CONTACT", line: false);
+        _hover = StatusRow(box, "HOVER DISTANCE", line: false);
         _eraser = StatusRow(box, "ERASER", line: false);
         return Theme.Hairline(box, top: true, padding: new Thickness(0, 24, 0, 0));
     }
 
-    static TextBlock StatusRow(StackPanel box, string label, bool line = true, double bottomPad = 10)
+    static SpacedText StatusRow(StackPanel box, string label, bool line = true, double bottomPad = 10)
     {
         var row = new DockPanel();
-        var value = Theme.Text("-", 13, Theme.Ink, FontWeights.SemiBold);
+        var value = Theme.Button("-", Theme.Ink);
         DockPanel.SetDock(value, Dock.Right);
         row.Children.Add(value);
         row.Children.Add(Theme.Label(label));
