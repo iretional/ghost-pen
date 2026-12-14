@@ -32,3 +32,7 @@ dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:Publis
 ## 개발 노트
 
 입력 방식의 근거, 와콤 전용 리포트 구조, 겪은 문제, 성능 측정값, 미확인 사항은 [docs/NOTES.md](docs/NOTES.md)에 정리되어 있다. 코드를 고치기 전에 먼저 읽을 것.
+
+## 펜 모양 바꾸기
+
+기본 모양은 `PenOverlay/Assets/pen.svg`입니다. 실행 파일과 같은 폴더에 `pen.svg`를 두면 그 실루엣을 대신 씁니다. 펜촉이 아래 가운데에 오고 펜이 위로 곧게 선 경로 하나여야 합니다. 앱은 이 실루엣을 회전체로 보고 기울기에 맞춰 입체처럼 그립니다.
