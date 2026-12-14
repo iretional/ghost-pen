@@ -98,6 +98,8 @@ sealed class SpacedText : FrameworkElement
         if (_glyphs != null) return;
         double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var face = new Typeface(_family, FontStyles.Normal, _weight, FontStretches.Normal);
+        // Ideal mode on purpose: Display mode is a little sharper but snaps each glyph's advance, which makes
+        // the spacing uneven at 11-13 px (tried 2026-12-14).
         FormattedText Make(string t) => new(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, _size, _fg, dip);
         var main = Make("X");
         _baseline = (_lineHeight - main.Height) / 2 + main.Baseline;
@@ -107,7 +109,9 @@ sealed class SpacedText : FrameworkElement
         for (int i = 0; i < _text.Length; i++)
         {
             _glyphs[i] = Make(_text[i].ToString());
-            _x[i] = (i == 0 ? 0 : Make(_text[..i]).WidthIncludingTrailingWhitespace) + i * _spacing;
+            // Where the character starts inside the kerned string: the prefix that ends with it, minus its own
+            // advance. (Measuring only the prefix before it would miss the kerning pair it forms, e.g. "WA".)
+            _x[i] = Make(_text[..(i + 1)]).WidthIncludingTrailingWhitespace - _glyphs[i].WidthIncludingTrailingWhitespace + i * _spacing;
         }
         _width = _text.Length == 0 ? 0 : Make(_text).WidthIncludingTrailingWhitespace + (_text.Length - 1) * _spacing;
     }
