@@ -124,7 +124,7 @@ dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:Publis
 ```
 
 Developer notes (why things are done the way they are, the Wacom report layout, measurements, known issues)
-are in [docs/NOTES.md](docs/NOTES.md). They're written in Korean for now.
+are in [docs/NOTES.md](docs/NOTES.md). Read them before changing the code.
 
 ## License
 

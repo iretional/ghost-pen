@@ -1,213 +1,326 @@
-# 개발 노트: 유의사항과 가이드라인
+# Developer notes
 
-이 문서는 Ghost Pen(저장소 ghost-pen, 처음 이름은 pen-overlay)을 만들면서 알게 된 사실, 내린 결정과 그 이유, 아직 확인하지 못한 것을 모아 둔 것이다. 코드를 고치기 전에 먼저 읽을 것.
+What was learned while building Ghost Pen (repo `ghost-pen`, first called `pen-overlay`), the decisions made
+and why, and what still isn't verified. Read this before changing the code.
 
-## 1. 목적
+## 1. Purpose
 
-판타블렛은 손과 화면이 떨어져 있어 액정 타블렛보다 직관적이지 않다. 펜의 기울기·필압을 읽어 모니터의 커서 위치에 가상의 펜을 그려서 그 간극을 줄인다.
+With a pen tablet (no screen), your hand and the screen are apart, so it's less intuitive than a pen display.
+Ghost Pen reads the pen's tilt and pressure and draws a virtual pen at the cursor to close that gap, and to
+show viewers of tutorials and streams how the pen is held.
 
-## 2. 개발·검증 환경
+## 2. Development and test setup
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
 | OS | Windows 11 Pro |
-| 타블렛 | Wacom Intuos Pro M (USB VID `056A`, PID `03F7`), 와콤 드라이버 설치됨 |
-| 빌드 | .NET 9 SDK, C#. 설정 창·트레이는 Avalonia 12.2.1, 펜 그리기는 SkiaSharp, 오버레이 창·펜 입력은 Win32 (2026-12-14에 WPF·WinForms·GDI+에서 옮김) |
+| Tablet | Wacom Intuos Pro M (USB VID `056A`, PID `03F7`), Wacom driver installed |
+| Build | .NET 9 SDK, C#. Settings window and tray: Avalonia 12.2.1. Pen drawing: SkiaSharp. Overlay window and pen input: Win32. (Moved from WPF, WinForms and GDI+ on 2026-12-14.) |
 
-모든 실측은 이 한 대에서만 했다. 다른 모델·드라이버 버전에서는 아래 내용이 달라질 수 있다.
+Every measurement below was made on this one machine. Other models and driver versions may behave
+differently.
 
-## 3. 펜 입력: 가장 중요한 부분
+## 3. Pen input: the most important part
 
-### 3.1 Wintab을 쓰지 않는 이유
+### 3.1 Why not Wintab
 
-Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 컨텍스트를 열면 그림 프로그램이 받을 필압·좌표를 가로챌 수 있다. 그래서 **Raw Input(`RIDEV_INPUTSINK`)으로 HID 리포트를 관찰만** 한다. 이 방식은 다른 프로그램의 입력에 영향을 주지 않는다.
+Wintab delivers packets to one context. If the overlay opened a Wintab context, it could take the pressure
+and coordinates the drawing app needs. So Ghost Pen **only observes HID reports through Raw Input
+(`RIDEV_INPUTSINK`)**. This doesn't affect other programs' input.
 
-> 가이드라인: 입력 방식을 바꾸더라도 "읽기 전용 관찰" 원칙은 유지할 것. Wintab 컨텍스트, 입력 훅으로 메시지를 삼키는 방식, `RIDEV_NOLEGACY`는 쓰지 말 것.
+> Guideline: whatever you change about input, keep it read-only observation. Don't use a Wintab context,
+> input hooks that swallow messages, or `RIDEV_NOLEGACY`.
 
-### 3.2 와콤 전용 모드 (처음에 아무것도 안 보였던 원인)
+### 3.2 Wacom's vendor mode (why nothing showed up at first)
 
-타블렛은 표준 HID 디지타이저 컬렉션(usage page `0x0D`, 기울기·필압 포함)을 노출한다. 그러나 **와콤 드라이버가 설치되어 있으면 타블렛을 전용 모드로 전환해서 표준 컬렉션으로는 리포트가 오지 않는다.** 대신 벤더 컬렉션(`Col02`, usage page `0xFF00`, usage `0x0A`)으로 193바이트짜리 리포트 ID `0xDC`가 온다. 이 컬렉션의 HID 디스크립터는 내용을 설명하지 않는 불투명 배열이라 직접 해석해야 한다.
+The tablet exposes a standard HID digitizer collection (usage page `0x0D`, with tilt and pressure). But
+**with the Wacom driver installed, the tablet is switched to a vendor mode and no reports arrive on the
+standard collection.** Instead, 193-byte reports with ID `0xDC` arrive on a vendor collection (`Col02`,
+usage page `0xFF00`, usage `0x0A`). That collection's HID descriptor is an opaque array that doesn't
+describe its contents, so the reports have to be decoded by hand.
 
-`0xDC` 리포트의 두 번째 바이트가 종류를 나타낸다.
+The second byte of a `0xDC` report is its kind:
 
-- `0x13`: 약 1초 간격의 상태 신호(펜 데이터 아님). 무시한다.
-- `0x1E`: 펜 데이터. 아래 표대로 해석한다.
+- `0x13`: a status heartbeat about once a second (not pen data). Ignored.
+- `0x1E`: pen data, laid out as below.
 
-| 오프셋 | 내용 | 비고 |
+| Offset | Content | Notes |
 |---|---|---|
-| 0 | 리포트 ID `0xDC` | |
-| 1 | 종류 `0x1E` | |
-| 3 | 상태 비트 | `0x80` 근접 진입 중(데이터 무효), `0x40` 범위 안·데이터 유효, `0x01` 펜촉 접촉 |
-| 4..6 | X (24비트 LE) | 최대 52600. 현재 사용하지 않음 |
-| 7..9 | Y (24비트 LE) | 최대 29600. 현재 사용하지 않음 |
-| 10..11 | 필압 (LE) | 0..8191 |
-| 12..13 | 기울기 X (부호 있는 16비트, 도) | + = 오른쪽 |
-| 14..15 | 기울기 Y (부호 있는 16비트, 도) | + = 사용자 쪽 |
-| 20 | 호버 거리 | 접촉 시 약 `0x18`, 범위 끝에서 약 `0x78`, 무효일 때 `0xFF` |
+| 0 | Report ID `0xDC` | |
+| 1 | Kind `0x1E` | |
+| 3 | Status bits | `0x80` entering proximity (data not valid yet), `0x40` in range and valid, `0x01` tip touching |
+| 4..6 | X (24-bit LE) | Max 52600. Not used |
+| 7..9 | Y (24-bit LE) | Max 29600. Not used |
+| 10..11 | Pressure (LE) | 0..8191 |
+| 12..13 | Tilt X (signed 16-bit, degrees) | + = right |
+| 14..15 | Tilt Y (signed 16-bit, degrees) | + = toward the user |
+| 20 | Hover distance | About `0x18` when touching, about `0x78` at the edge of range, `0xFF` when invalid |
 
-관찰된 상태 전이: 진입 `0x80` → `0xC0`, 접촉 `0xC1`, 이탈 `0x80` → `0x00`.
+Observed state transitions: enter `0x80` → `0xC0`, touch `0xC1`, leave `0x80` → `0x00`.
 
-**이 표는 실측으로 역추적한 것이다.** 공식 문서가 아니며 위 한 모델에서만 확인했다.
+**This table was reverse-engineered from measurements.** It isn't official documentation and was checked on
+the one model above only.
 
-아직 해석하지 못한 것:
+Not decoded yet:
 
-- 지우개(펜 뒤쪽) 구분. 21..30 바이트에 도구 ID로 보이는 값이 있으나 미확인. 따라서 벤더 모드에서는 지우개 색 표시가 동작하지 않는다.
-- 펜 옆 버튼.
-- 16..19 바이트(회전일 가능성).
-- 기울기 부호가 실제 손 방향과 일치하는지는 사용자 확인을 받지 못했다. 반대라면 설정의 Flip tilt로 뒤집는다.
+- Eraser (the back of the pen). Bytes 21..30 look like a tool ID but this isn't confirmed, so the eraser look
+  doesn't work in vendor mode.
+- Pen side buttons.
+- Bytes 16..19 (possibly rotation).
+- Whether the tilt signs match the real hand direction hasn't been confirmed by a user. If they're reversed,
+  use Flip L/R or Flip F/B in the settings.
 
-### 3.3 표준 HID 경로
+### 3.3 Standard HID path
 
-`PenInput.ParseReport`는 표준 디지타이저 리포트(와콤 드라이버가 없는 환경, 다른 제조사)를 처리한다. **이 경로는 실제 데이터로 검증된 적이 없다.** 이 PC에서는 표준 리포트가 오지 않기 때문이다.
+`PenInput.ParseReport` handles standard digitizer reports (no Wacom driver, other makers). **This path has
+never been tested with real data**, because no standard reports arrive on the development machine.
 
-### 3.4 다른 타블렛을 지원하려면
+### 3.4 Supporting another tablet
 
-1. 실행 후 실행 파일 옆 `ghost-pen.log`를 본다. 감지된 디지타이저 장치와 값 범위가 기록된다.
-2. `First pen report` 줄이 없으면 리포트가 앱까지 오지 않는 것이다. 그리기 문제가 아니다.
-3. 벤더 리포트를 해석해야 하면 `HandleRawInput`에 리포트 ID별 헥스 덤프를 임시로 넣고, 호버·접촉·기울이기·이탈을 각각 하면서 어떤 바이트가 바뀌는지 본다. 이번에도 그렇게 찾았다.
-4. 대기 조건을 걸 때 1초 간격 상태 신호에 속지 말 것(실제로 한 번 속았다).
+1. Run the app and open `ghost-pen.log` next to the exe. It lists the digitizer devices found and their value
+   ranges.
+2. If there's no `First pen report` line, reports aren't reaching the app. It's not a drawing problem.
+3. To decode a vendor report, temporarily add a hex dump per report ID in `HandleRawInput`, then hover,
+   touch, tilt and leave one at a time and watch which bytes change. That's how the table above was found.
+4. When waiting for a condition, don't be fooled by the once-a-second heartbeat (it happened once).
 
-## 4. 화면 표시
+## 4. Drawing on screen
 
-- 위치는 타블렛 좌표가 아니라 **시스템 커서 위치(`GetCursorPos`)** 를 쓴다. 타블렛 매핑·모니터 설정과 항상 일치한다.
-- 창은 투명·항상 위·클릭 통과(`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`)다. 포커스를 가져가지 않고 펜·마우스 입력은 아래 창으로 통과한다.
-- **그리기는 WPF가 아니라 전용 스레드의 Win32 레이어드 창이다(`Overlay` 클래스).** 매 프레임 펜을 SkiaSharp로 오프스크린 버퍼(DIB 섹션 메모리에 바로 연결한 `SKSurface`)에 그리고, `UpdateLayeredWindow` 한 번으로 창의 위치·크기·픽셀을 함께 넘긴다. 펜의 경계 상자만 보내므로 가볍고, 위치와 그림이 원자적으로 바뀌므로 펜촉이 커서에 대해 흔들리지 않는다. 프레임 간격은 `DwmFlush()`로 화면 주사율에 맞춘다.
-- 이전 방식(WPF `AllowsTransparency` 창)은 쓰지 말 것. 겪은 문제: (1) 1300px 정사각 창 전체를 WPF 렌더 스레드로 다시 그려 프레임이 빠졌다(프레임 간격 최대 47ms, 기울기가 뚝뚝 끊겨 보임). (2) 창 이동(`SetWindowPos`)과 다시 그리기가 별개 단계라 경계 상자 창은 지글거렸다. (3) 펜 리포트마다 창을 옮기면 WPF가 초당 190번씩 렌더했고, 입력 스레드에서 비동기로 옮기면 낡은 좌표가 뒤늦게 재생되어 펜이 엉뚱한 곳으로 갔다 돌아왔다. 하드웨어 커서는 DWM 합성보다 항상 앞서므로 완전히 일치시킬 수는 없고, 남는 차이는 `PredictionMs`(커서 예측 시간, 속도 기반 선행 보정)로 줄인다. 저수준 마우스 훅은 시스템 입력을 늦출 수 있으므로 쓰지 않는다.
-- **펜 모양**: 사용자가 만든 실루엣 `PenOverlay/Assets/pen.svg`(펜촉이 아래 가운데, 위로 곧게 선 경로 하나)를 내장한다. 경로 명령은 M L H V C S Z만 지원한다. 실행 파일 옆 `pen.svg`로 바꾸는 기능은 2026-12-14에 뺐다(회전체라 클립·버튼·각진 단면을 못 살려서, 사용자 결정). 실루엣을 그대로 눌러 그리지 않는다(사용자 요구: 세운 펜이 짜부된 그림이 아니라 세워진 펜처럼 보여야 함). 실루엣에서 높이별 반지름을 뽑아 **회전체**로 보고, 단면 원 64개를 시선 각도에 맞는 타원으로 투영해 합친 것이 외곽선이다(`PenShape.Solid`). 꼬리 끝면은 밝은 색 타원으로 따로 그린다. 외곽선은 타원을 하나씩 그리지 않고, 높이별 반폭 = max(각 타원의 그 높이에서의 반폭, 실루엣 직선 보간)을 72행에서 계산해 **다각형 하나**로 만든다. 타원 64개를 직접 긋고 채우면 CPU가 한 코어의 약 21%까지 올랐고(다각형 방식은 약 7.5%), 직선 보간을 빼면 옆에서 볼 때 외곽이 울퉁불퉁해진다. 그림자도 같은 입체를 위에서 비춘 것으로 만든다.
-- 모양 확인: `GhostPen.exe --snapshot <파일.png>`가 여러 기울기의 펜을 한 장에 그려 저장한다. 타블렛 없이 모양을 볼 때 쓴다.
-- 투영: 타블렛 면을 `CameraElevation` 각도에서 내려다본 것으로 그린다. 90°면 수직으로 내려다보는 것이라 세운 펜이 점으로 보인다.
-- PerMonitorV2 DPI 인식. 오버레이는 전부 물리 픽셀로 계산하고 크기에 시스템 DPI 배율을 곱한다. 설정 창만 Avalonia(DIP)다.
+- The position is the **system cursor position (`GetCursorPos`)**, not tablet coordinates, so it always
+  matches the tablet mapping and monitor setup.
+- The window is transparent, topmost and click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED |
+  WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`). It never takes focus; pen and mouse input pass through to the window
+  below.
+- **Drawing is a Win32 layered window on its own thread (`Overlay` class), not WPF.** Each frame, the pen is
+  drawn with SkiaSharp into an off-screen buffer (an `SKSurface` on DIB section memory), and one
+  `UpdateLayeredWindow` call sets the window's position, size and pixels together. Only the pen's bounding
+  box is sent, so it's cheap, and position and image change atomically, so the tip never wobbles against the
+  cursor. Frames are paced to the display with `DwmFlush()`.
+- Don't go back to the old approach (a WPF `AllowsTransparency` window). Problems it had: (1) the WPF render
+  thread redrew a 1300 px square window and dropped frames (frame gaps up to 47 ms, tilt looked choppy).
+  (2) Moving the window (`SetWindowPos`) and redrawing were separate steps, so a bounding-box window jittered.
+  (3) Moving the window on every pen report made WPF render 190 times a second, and moving it asynchronously
+  from the input thread replayed stale positions later, so the pen jumped away and came back. The hardware
+  cursor is always ahead of DWM composition, so they can't match exactly; `PredictionMs` (cursor prediction,
+  a speed-based lead) closes most of the gap. Low-level mouse hooks are not used because they can slow down
+  system input.
+- **Pen shape:** the silhouette `PenOverlay/Assets/pen.svg` (one path, tip at bottom center, standing
+  straight up) is embedded. Only the path commands M L H V C S Z are supported. Replacing it with a `pen.svg`
+  next to the exe was removed on 2026-12-14 (a solid of revolution can't show clips, buttons or angular
+  sections). The silhouette isn't simply squashed: a standing pen should look like a standing pen, not a
+  flattened drawing. The radius at each height is taken from the silhouette and treated as a **solid of
+  revolution**; 64 cross-section circles are projected as ellipses for the viewing angle and combined into the
+  outline (`PenShape.Solid`). The tail end is drawn separately as a lighter ellipse. The outline is not drawn
+  ellipse by ellipse: for 72 rows, half-width = max(each ellipse's half-width at that height, straight
+  interpolation of the silhouette), giving **one polygon**. Stroking and filling 64 ellipses used about 21% of
+  a core (the polygon about 7.5%), and without the straight interpolation the outline looks bumpy from the
+  side. The shadow is the same solid lit from above.
+- Checking the shape: `GhostPen.exe --snapshot <file.png>` draws the pen at several tilts on one image. Use it
+  to look at the shape without a tablet.
+- Projection: the tablet surface is drawn as seen from `CameraElevation` degrees. At 90° you look straight
+  down and a standing pen is a dot.
+- PerMonitorV2 DPI awareness. The overlay works in physical pixels and multiplies sizes by the system DPI
+  scale. Only the settings window is Avalonia (DIPs).
 
-## 5. 겪은 문제와 해결
+## 5. Problems met and fixes
 
-| 증상 | 원인 | 해결 |
+| Symptom | Cause | Fix |
 |---|---|---|
-| 아무것도 안 보임 | 와콤 전용 모드로 표준 리포트가 오지 않음 | 벤더 리포트 `0xDC` 직접 해석 (3.2) |
-| 살짝 띄워 움직이면 펜이 깜빡임 | 인식 범위 경계에서 근접 신호가 수십 ms 간격으로 끊겼다 붙음 | 끊긴 뒤 `HoldMs`(당시 기본 600ms, 지금 60ms) 동안 유지하고 천천히 흐려지게 함 |
-| 기울기가 약 1초 늦게 반영됨 | 초당 수백 건의 리포트가 UI 스레드 메시지 큐에 쌓여 그리기 뒤로 밀림(추정) | 메시지 전용 창을 가진 입력 전용 스레드로 분리 |
-| 펜이 지글거림 | 창을 경계 상자에 맞춰 줄이면서 펜촉의 창 내부 위치가 매 프레임 바뀜 | 당시에는 펜촉을 창 중앙에 고정. 이후 `UpdateLayeredWindow` 방식으로 근본 해결 (4절) |
-| 펜이 엉뚱한 위치로 갔다가 커서로 돌아옴 | 입력 스레드의 비동기 창 이동이 큐에 쌓여 낡은 좌표로 재생됨 | 창 이동을 그리는 스레드 한 곳에서만 함 |
-| 기울기가 뚝뚝 끊김 (반응 속도 설정과 무관) | 입력은 초당 200건으로 정상. WPF 레이어드 창 렌더가 프레임을 빠뜨림(`--stats`로 측정: 프레임 간격 최대 47ms) | 그리기를 전용 스레드 + `UpdateLayeredWindow`로 재작성. 측정상 프레임 간격 18~19ms로 일정 |
-| `git clone` 실패 (Filename too long) | 작업 폴더 경로가 길었음 | 해당 레포에 `core.longpaths true` 설정 |
+| Nothing shows | Wacom vendor mode, no standard reports | Decode vendor report `0xDC` directly (3.2) |
+| Pen flickers when hovering slightly above the tablet | At the edge of range, the proximity signal drops and returns every few tens of ms | Keep the pen for `HoldMs` (then 600 ms by default, now 60 ms) after it drops, and fade slowly |
+| Tilt shows up about a second late | Hundreds of reports a second piled up in the UI thread's message queue behind drawing (presumed) | Separate input thread with a message-only window |
+| Pen jitters | Shrinking the window to the bounding box moved the tip inside the window every frame | First pinned the tip to the window center; later fixed properly with `UpdateLayeredWindow` (section 4) |
+| Pen jumps somewhere else and comes back to the cursor | Asynchronous window moves from the input thread queued up and replayed stale positions | Move the window only from the drawing thread |
+| Tilt is choppy (regardless of smoothing) | Input was fine at 200 reports/s; the WPF layered window dropped frames (`--stats`: frame gaps up to 47 ms) | Rewrote drawing as its own thread + `UpdateLayeredWindow`; frame gaps a steady 18–19 ms |
+| `git clone` fails (Filename too long) | Long working folder path | `core.longpaths true` for the repo |
 
-깜빡임과 지연의 원인은 로그와 증상으로 추정한 것이다. 수정 후 "깜빡임이 덜하다"는 확인은 받았고, 지연이 사라졌다는 확인은 받지 못했다.
+The flicker and delay causes were inferred from logs and symptoms. After the fix the flicker was confirmed
+to be less; that the delay is gone wasn't confirmed.
 
-## 6. 성능과 간섭
+## 6. Performance and interference
 
-### 6.1 측정값
+### 6.1 Measurements
 
-`GhostPen.exe --bench`는 가상 기울기·필압으로 펜을 계속 움직이며 8초간 돌고 결과를 로그에 남긴다(처음 2초는 워밍업으로 제외). 펜이 쉬지 않고 움직이는 최악 조건이다.
+`GhostPen.exe --bench` moves the pen nonstop with simulated tilt and pressure for 8 seconds and writes the
+result to the log (the first 2 seconds are warm-up and excluded). It's the worst case: the pen never rests.
 
-| 조건 | CPU (한 코어 기준) |
+| Condition | CPU (of one core) |
 |---|---|
-| 펜이 타블렛 위에 없음 | 0%에 가까움 (250ms마다 한 번 깨어 확인만 함) |
-| 펜 크기 2배(기본값), 현재 방식(입체 실루엣 포함) | 약 7.5%, 59.9 fps, 프레임 간격 최대 18~19ms |
-| 펜 크기 2배, 이전 WPF 방식 | 약 15%, 프레임 간격 최대 47ms |
-| 0.2.0, 기본 설정(펜 크기 1.3배), 2026-12-14 | 3.7~4.2%, 60 fps (세 번 측정). 트레이 대기 중 1% 미만, 메모리 약 110MB |
+| Pen not on the tablet | Close to 0% (wakes every 250 ms only to check) |
+| Pen size 2×, current approach (solid silhouette) | About 7.5%, 59.9 fps, max frame gap 18–19 ms |
+| Pen size 2×, old WPF approach | About 15%, max frame gap 47 ms |
+| 0.2.0, default settings (pen size 1.3×), 2026-12-14 | 3.7–4.2%, 60 fps (three runs). Under 1% waiting in the tray, about 110 MB of memory |
 
-측정 컴퓨터: Ryzen 9 5900X(12코어 24스레드), RAM 64GB, RTX 3070 Ti, 2560×1440 60Hz, Windows 11 Pro. README의 Performance 절이 이 값을 쓴다. 그리기 쪽을 바꾸면 다시 재서 둘 다 고칠 것.
+Measured on: Ryzen 9 5900X (12 cores, 24 threads), 64 GB RAM, RTX 3070 Ti, 2560 × 1440 at 60 Hz, Windows 11
+Pro. The README's Performance section uses these numbers; if you change drawing, measure again and update
+both.
 
-측정은 실행마다 몇 %p씩 흔들린다. `--stats`로 실행하면 실사용 중 초당 프레임 수, 다시 그린 횟수, 최대 프레임 간격, 펜 리포트 수, 기울기 변화 횟수를 1초마다 로그에 남긴다. **끊김·지연 증상은 추측하지 말고 이걸로 먼저 잴 것**(입력 문제인지 그리기 문제인지 바로 갈린다).
+Results vary by a few percentage points between runs. Running with `--stats` logs, once a second during real
+use: frames per second, redraws, max frame gap, pen reports and tilt changes. **For stutter or lag, measure
+with this first instead of guessing** (it tells input problems from drawing problems right away).
 
-### 6.2 적용한 원칙
+### 6.2 Principles
 
-- 펜이 없으면 창을 숨기고 그리기 스레드가 잠든다. 입력 스레드가 펜을 감지하면 깨운다.
-- 펜 모양이 실제로 바뀔 때만 다시 그린다(임계값 기울기 0.02°). 바뀌지 않으면 같은 버퍼로 위치만 갱신한다. 페이드는 다시 그리지 않고 창 전체 알파로 처리한다.
-- 프로세스 우선순위는 보통이다. 예전에는 `BelowNormal`이었으나 그림 프로그램이 바쁠 때 오버레이 프레임이 밀려 끊김을 키웠고, 지금은 프레임당 일이 작아 낮출 이유가 없다.
-- 항상-위 재지정은 1초에 한 번. 매 프레임 하면 다른 프로그램의 메뉴·툴팁과 순서를 다툰다.
+- With no pen, the window hides and the drawing thread sleeps. The input thread wakes it when a pen appears.
+- Redraw only when the pen's shape actually changes (tilt threshold 0.02°). Otherwise reuse the buffer and
+  only move the window. Fading uses whole-window alpha, not redraws.
+- Process priority is normal. It used to be `BelowNormal`, but when the drawing app was busy the overlay's
+  frames got pushed back and stuttered more; the per-frame work is now small, so there's no reason to lower it.
+- Topmost is re-asserted once a second. Doing it every frame fights other programs' menus and tooltips.
 
-> 가이드라인: 성능에 영향을 줄 변경을 하면 전후로 `--bench`를 돌려 수치를 비교할 것. 벤치 안에서 매 프레임 `Process.GetCurrentProcess()`를 부르는 식의 측정 오버헤드에 주의(한 번 겪었다).
+> Guideline: for any change that might affect performance, run `--bench` before and after and compare. Watch
+> out for measurement overhead inside the benchmark, such as calling `Process.GetCurrentProcess()` every frame
+> (it happened once).
 
-### 6.3 알려진 한계
+### 6.3 Known limits
 
-- 독점 전체 화면 프로그램 위에서는 항상-위 창 때문에 표시 지연이 한 프레임 늘 수 있다.
-- 그리기는 CPU(SkiaSharp 래스터)로 한다. GDI+에서 옮긴 뒤 `--bench`: 60fps, 코어 하나의 3.6~5.2%(옮기기 전 4.2~5.2%). 더 줄이려면 GPU 합성이 필요하지만 현재 비용으로는 필요성이 낮다.
+- Over exclusive full-screen programs, the topmost window can add one frame of display latency.
+- Drawing is on the CPU (SkiaSharp raster). After moving from GDI+, `--bench`: 60 fps, 3.6–5.2% of one core
+  (4.2–5.2% before). Going lower would need GPU composition, which isn't worth it at this cost.
 
-## 7. 설정
+## 7. Settings
 
-실행 파일 옆 `settings.json`에 저장되며 설정 창에서 바꾸면 즉시 반영된다.
+Saved in `settings.json` next to the exe; changes in the settings window apply immediately and are saved
+within 0.4 s.
 
-| 키 | 기본값 | 의미 |
+| Key | Default | Meaning |
 |---|---|---|
-| `Opacity` | 0.93 | 펜 전체 불투명도 |
-| `Scale` | 1.3 | 펜 크기 배율 (기준 길이 300 DIP) |
-| `CameraElevation` | 80 | 시점 각도(도) |
-| `Smoothness` | 0.8 | 기울기 평활 정도(0~1). 1에 가까울수록 부드럽고 늦게, 0이면 원시 기울기를 바로 적용한다(예전 `Smoothing`은 반대 방향이었고 2026-12-14에 이름과 방향을 바꿨다). 타블렛은 기울기를 1° 단위 정수로 보내고 1°가 펜 끝에서 약 10px이라 그대로 따라가면 뚝뚝 끊겨 보인다. 그래서 속도 적응형(1 euro) 필터를 쓴다: 천천히 기울일 때는 강하게, 빠르게 기울일 때는 약하게 평활. 최소 차단 주파수 = 0.4 × 75^(1−값) Hz(1이면 0.4 Hz, 0에 가까우면 30 Hz), 속도 계수 = 0.04 + 0.26 × (1−값). 0.8은 예전 사용자 값(Smoothing 0.24)과 거의 같은 느낌이다. 다시 그리기 임계값은 0.02° |
-| `HoverLift` | 0 | 호버 시 펜을 띄우는 높이. 0이면 항상 바닥에 붙음 |
-| `HoldMs` | 60 | 근접 신호가 끊긴 뒤 유지 시간. 50~500ms |
-| `PredictionMs` | 3 | 커서 예측 시간(0~10ms, 설정 창 이름 Cursor prediction time). 그리는 위치 = 커서 위치 + 커서 속도 × 이 값. 펜이 커서를 뒤따르면 올린다. 너무 크면 멈출 때 지나친다. 예전 이름 `LeadMs`(0~40) |
-| `AlwaysShow` | false | 펜이 타블렛에서 떨어져도(마우스 사용 중에도) 계속 표시. 켜면 유휴 정지가 동작하지 않는다 |
-| `ShowShadow` | true | 그림자 표시 |
-| `ShowPressureRing` | false | 필압 링 표시 |
-| `FlipTiltX`, `FlipTiltY` | false | 기울기 반전 |
-| (제거됨) `TiltOffsetX/Y` | - | 수직 캘리브레이션 값. 사용자 요청으로 2026-12-14에 캘리브레이션 버튼과 함께 삭제했다. 설정 창에는 실시간 펜 기울기 표시(`Pen tilt X/Y`)만 남아 있다 |
+| `Opacity` | 0.93 | Opacity of the whole pen |
+| `Scale` | 1.3 | Pen size multiplier (base length 300 DIP) |
+| `CameraElevation` | 80 | View angle (degrees) |
+| `Smoothness` | 0.8 | Tilt smoothing (0–1). Closer to 1 is smoother and slower; 0 applies raw tilt immediately. (The old `Smoothing` went the other way; renamed and reversed on 2026-12-14.) The tablet sends tilt in whole degrees and 1° is about 10 px at the end of the pen, so following it raw looks choppy. A speed-adaptive (1 euro) filter is used: strong smoothing when tilting slowly, weak when fast. Min cutoff = 0.4 × 75^(1−value) Hz (0.4 Hz at 1, near 30 Hz at 0), speed coefficient = 0.04 + 0.26 × (1−value). Redraw threshold 0.02° |
+| `HoverLift` | 0 | How high the pen lifts while hovering. 0 keeps it on the surface. (Its slider was removed from the window, per the design.) |
+| `HoldMs` | 60 | How long to keep the pen after the proximity signal drops. 50–500 ms |
+| `PredictionMs` | 3 | Cursor prediction time (0–10 ms, "Cursor prediction time" in the window). Drawn position = cursor position + cursor velocity × this. Raise it if the pen trails the cursor; too high overshoots when stopping. Old name `LeadMs` (0–40) |
+| `AlwaysShow` | false | Keep showing the pen when it leaves the tablet (even while using the mouse). Disables idle sleep |
+| `ShowShadow` | true | Shadow |
+| `ShowPressureRing` | false | Pressure ring |
+| `FlipTiltX`, `FlipTiltY` | false | Reverse tilt |
+| `Startup` | `none` | Start with Windows: `none`, `settings` (open the window), `tray` (start in the tray) |
+| `CheckUpdates` | true | Check GitHub for a newer release |
+| `LogPerformance` | false | Same as `--stats`: log performance once a second |
+| (removed) `TiltOffsetX/Y` | - | Upright calibration. Removed on 2026-12-14 together with the Calibrate button. The window only shows the live pen tilt |
 
-> 잔상(모션 트레일) 기능은 만들었다가 사용자 요청으로 완전히 제거했다(커밋 513e040~44fa352 참고). 다시 넣지 말 것.
+RESET (in the ☰ menu) restores the main page's values only; `Startup`, `CheckUpdates` and `LogPerformance`
+are kept.
 
+> A motion trail feature was built and then removed completely at the author's request (commits
+> 513e040–44fa352). Don't add it back.
 
-기본값은 사용자가 실제로 맞춰 쓰던 값을 2026-12-14에 그대로 옮긴 것이다(불투명도 93%, 크기 1.3배, 시점 80°, 반응 속도 0.24, 유지 시간 60ms, 그림자 켬, 필압 링 끔, 호버 시 띄우지 않음). 설정은 바꾼 뒤 0.4초 안에 저장된다.
+The defaults are the values the author actually used day to day, adopted on 2026-12-14.
 
-세운 펜이 기울어져 보인다는 보고가 있었다. 원인은 두 가지가 가능하다. (1) 시점 각도가 90° 미만이면 수직인 펜도 화면 위쪽으로 뻗은 막대로 그려진다(의도된 동작, View angle 90°면 점으로 보임). (2) 타블렛이 수직에서 0이 아닌 기울기를 보고한다(설정 창의 Raw tilt 표시로 확인하고 Calibrate로 보정). 어느 쪽이었는지는 확인되지 않았다.
+There was a report that a standing pen looks tilted. Two possible causes: (1) below a 90° view angle, a
+vertical pen is drawn as a bar reaching up the screen (intended; at 90° it's a dot). (2) The tablet reports a
+non-zero tilt when the pen is vertical (check the live tilt in the settings window). Which one it was wasn't
+confirmed.
 
-설정 창을 닫으면(X, Alt+F4, Esc) 종료되지 않고 트레이로 숨는다(작업 표시줄에서도 사라짐, 2026-12-14부터. 그전엔 X가 최소화였다). 종료는 트레이 아이콘 우클릭 → Quit.
+Closing the settings window (X, Alt+F4, Esc) doesn't quit; it hides to the tray and leaves the taskbar.
+Quit from the ☰ menu or by right-clicking the tray icon → Quit.
 
-## 8. 코드 구성
+## 8. Code map
 
-| 파일 | 역할 |
+| File | Role |
 |---|---|
-| `PenOverlay/PenInput.cs` | 입력 스레드, Raw Input 등록, 표준 HID·와콤 벤더 리포트 해석, 타블렛 이름(`TabletInfo`), 로그 |
-| `PenOverlay/Program.cs` | 진입점, Avalonia 앱, 트레이 아이콘·메뉴 |
-| `PenOverlay/PenDrawing.cs` | 펜 그리기(`PenPainter.Paint`, SkiaSharp)와 펜 모양(`PenShape`). 플랫폼 공통: 오버레이와 미리보기가 같이 쓰고, Mac 오버레이도 이것을 쓴다 |
-| `PenOverlay/Overlay.cs` | Windows 오버레이(`Overlay`: 레이어드 창, 그리기 스레드, 필터, 커서 예측), `--snapshot`, `--bench`, `--stats` |
-| `PenOverlay/Settings.cs` | 설정 저장·불러오기 |
-| `PenOverlay/AppIcon.cs` | 앱 아이콘. 사용자가 준 `Assets/icon.png`를 Skia로 줄여(밉맵) 트레이·창 아이콘으로 쓰고, `--export-icon <파일.ico>`로 exe 아이콘 `Assets/icon.ico`를 만든다 |
-| `PenOverlay/SettingsWindow.cs` | 설정 창(Avalonia, Figma 디자인), 미리보기, 숫자 입력 칸 |
+| `PenOverlay/PenInput.cs` | Input thread, Raw Input registration, standard HID and Wacom vendor report decoding, tablet name (`TabletInfo`), log |
+| `PenOverlay/Program.cs` | Entry point, command-line flags, Avalonia app, tray icon and menu |
+| `PenOverlay/PenDrawing.cs` | Pen drawing (`PenPainter.Paint`, SkiaSharp) and pen shape (`PenShape`). Platform-independent: the overlay and the preview share it, and a future macOS overlay could too |
+| `PenOverlay/Overlay.cs` | Windows overlay (`Overlay`: layered window, drawing thread, filter, cursor prediction), `--snapshot`, `--bench`, `--stats` |
+| `PenOverlay/Settings.cs` | Loading and saving settings |
+| `PenOverlay/AppServices.cs` | Update check (`UpdateChecker`), start with Windows (`StartupEntry`), opening links and folders (`Shell`) |
+| `PenOverlay/AppIcon.cs` | App icon. Scales `Assets/icon.png` down with Skia (mipmaps) for the tray and window, and `--export-icon <file.ico>` writes the exe icon `Assets/icon.ico` |
+| `PenOverlay/SettingsWindow.cs` | Settings window (Avalonia, built in code from the Figma design): main page, ☰ menu, Advanced and About pages, preview, number fields |
 
-`PenState`는 입력 스레드가 쓰고 UI 스레드가 읽는다. 잠금 없이 개별 필드를 읽으므로, 여러 필드가 한 시점의 값이어야 하는 로직을 추가할 때는 주의할 것.
+`PenState` is written by the input thread and read by the UI thread. Fields are read individually without
+locks, so be careful when adding logic that needs several fields from the same moment.
 
-## 9. 저장소·작업 규칙
+## 9. Repository rules
 
-- 레포는 비공개이며 `main`에 직접 커밋한다(사용자 선택).
-- UI 문자열은 영어. 코드 주석도 영어.
-- `bin/`, `obj/`, `dist/`, `*.log`는 커밋하지 않는다. `settings.json`과 로그는 실행 파일 옆에 생긴다.
-- 배포용 실행 파일은 README의 `dotnet publish` 명령으로 `dist/`에 만든다. .NET 9 런타임이 필요하다(자체 포함 빌드 아님). SkiaSharp·HarfBuzz 네이티브 DLL은 exe 안에 들어가 첫 실행 때 풀린다(`IncludeNativeLibrariesForSelfExtract`). publish가 같이 내놓는 `libSkiaSharp.pdb` 등(약 100MB)은 디버그용이라 지워도 된다.
+- Commits go straight to `main`.
+- Everything in the repo is in English: UI strings, code comments, docs.
+- Don't commit `bin/`, `obj/`, `dist/`, `publish/` or `*.log`. `settings.json` and the log are created next
+  to the exe.
+- Releases are self-contained single exes built with the `dotnet publish` command in the README and attached
+  to a GitHub release tagged like `v0.2.0` (the update check compares that tag with the exe's `<Version>`).
+  SkiaSharp and HarfBuzz native DLLs are packed into the exe and extracted on first run
+  (`IncludeNativeLibrariesForSelfExtract`). The `libSkiaSharp.pdb` etc. that publish also writes (about
+  100 MB) are for debugging and can be deleted.
 
-## 10. 다음에 할 만한 일
+## 10. Ideas for next
 
-- 지우개·옆 버튼 해석 (3.2)
-- 기울기 방향이 손과 일치하는지 확인, 지연·떨림 체감 확인
-- Windows 시작 시 자동 실행 (전용 아이콘은 2026-12-14에 넣음)
-- 여러 모니터·서로 다른 배율에서의 동작 확인
-- 부하를 더 줄여야 하면 네이티브 렌더러 (6.3)
+- Decode the eraser and side buttons (3.2)
+- Confirm the tilt direction matches the hand; check perceived lag and jitter
+- Check multiple monitors with different scale factors
+- Confirm that start with Windows really starts at sign-in
+- A GPU renderer if the load ever needs to go down further (6.3)
 
-## 설정 창 (2026-12-14)
+## 11. Settings window
 
-- Figma "Settings window / Mono dark"(파일 i7x7t0GamKusqDQpoBHb2q, 노드 3:115) 디자인을 따른다(`SettingsWindow.cs`). 사용자는 Figma를 먼저 고치고, 앱 반영은 요청할 때만 한다.
-- 창: 폭 900, 여백 위아래 24·좌우 30, 모서리 8, 테두리 없는 투명 Avalonia 창(`WindowDecorations.None`, `TransparencyLevelHint = Transparent`). 왼쪽 칸 360(PREVIEW, PEN STATUS), 간격 40, 오른쪽 칸 438(슬라이더, DISPLAY). 구역 사이는 1px 가로선.
-- 색: 배경 #141414, 글자 #F4F4F4, 선 #333333, 흐린 글자 #7A7A7A(최솟값·최댓값, ⓘ 아이콘만), 창 테두리 #262626, 오류 #E8544A.
-- 글자: SUIT 12(라벨), 13(버튼·상태 값), 16(창 제목). 숫자는 JetBrains Mono 13, 범위는 11. 글꼴은 앱에 포함하지 않았다(없으면 Windows는 Segoe UI·Consolas, Mac은 Apple SD Gothic Neo·Menlo). Figma의 자간 +4%는 `TextBlock.LetterSpacing`, 줄 높이는 `LineHeight`로 맞춘다. (WPF 시절에는 자간 기능이 없어 글자를 한 자씩 그리는 컨트롤을 만들었고, 거기서 W·A 간격 버그가 났었다.)
-- 슬라이더: 1px 선과 12px 손잡이, 오른쪽에 숫자 칸(86px), 선 아래에 최솟값·최댓값. 숫자 칸은 더블클릭해야 테두리가 생기며 입력된다. Enter·칸 밖 클릭은 적용, Esc는 취소, ↑↓는 한 단계(Shift는 10단계). 범위 밖 값은 최솟값·최댓값으로 맞추고 0.7초 동안 빨간 테두리를 보인다.
-- PREVIEW: 오버레이와 같은 그리기 함수(`PenPainter.Paint`, `WriteableBitmap` 메모리에 Skia로 직접 그림)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
-- PEN STATUS 오른쪽: 연결된 타블렛 이름(HID 제품 문자열, `TabletInfo.Find`). 마지막으로 펜 리포트를 보낸 장치 → 와콤 디지타이저 → 아무 펜 디지타이저 순으로 찾고, 없으면 NO CONNECTION. 2초마다 다시 찾는다. 이 PC에서는 "Wacom Intuos Pro M"으로 읽혔다.
-- 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)와 Esc는 트레이로 숨기기, ─는 최소화, 앱 종료는 트레이 메뉴 Quit.
-- `--uisnapshot <png>`: 설정 창을 화면 오른쪽 위에 약 1.5초 띄워 실시간 갱신을 돌린 뒤 PNG로 저장하고 끝낸다. 진단용 환경 변수: `GHOSTPEN_FAKEPEN=1`(가짜 펜이 기울기를 바꾸며 떠 있음), `GHOSTPEN_RESET=1`(RESET과 같은 재구성), `GHOSTPEN_WITHOVERLAY=1`(오버레이도 실행), `GHOSTPEN_DEBUG=1`(미리보기 렌더를 로그에 남김).
-- 겪은 문제(WPF 시절, Avalonia에서도 같은 방식으로 막아 둠): RESET 뒤 미리보기가 사라졌다(새로 만든 Image에 비트맵을 다시 연결하지 않았음). 창 끌기가 안 됐다(ScrollViewer가 마우스 누름을 먹음). 그래서 창 끌기는 터널링 단계의 PointerPressed에서 처리하고, Cursor가 지정된 컨트롤(모든 조작 요소)은 건너뛴 뒤 `BeginMoveDrag`.
-- Avalonia 쪽 유의점: 클래스 이름 `Theme`은 `StyledElement.Theme` 속성과 부딪혀서 `Ui`로 했다. Fluent 테마의 TextBox는 호버·포커스 때 배경과 테두리를 그리므로 `TextControl*` 리소스를 투명으로 덮어썼다. Avalonia API는 기억 말고 설치된 12.2.1 패키지의 XML 문서로 확인할 것(11과 다름: 예를 들어 `SystemDecorations`는 없어지고 `WindowDecorations`가 됐고, `FocusManager.ClearFocus`가 없다).
-- Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
-- PowerShell 5.1에서 `Get-Content`/`Set-Content`로 소스를 고치면 `°`가 `째`로 깨진다. 소스 편집은 UTF-8로 읽고 쓰는 도구로 할 것.
+- Follows the Figma design "Settings window / Mono dark" (`SettingsWindow.cs`). The design is changed in
+  Figma first and then ported to the app.
+- Window: width 900, padding 24 top/bottom and 30 left/right, corner radius 8, a borderless transparent
+  Avalonia window (`WindowDecorations.None`, `TransparencyLevelHint = Transparent`). Left column 360 (PREVIEW,
+  PEN STATUS), gap 40, right column 438 (sliders, DISPLAY). 1 px horizontal rules between sections.
+- Colors: background #141414, text #F4F4F4, lines #333333, dim text #7A7A7A (min/max labels and ⓘ icons
+  only), window border #262626, error #E8544A.
+- Type: SUIT 12 (labels), 13 (buttons, status values), 16 (window title). Numbers in JetBrains Mono 13,
+  ranges 11. Fonts aren't bundled (without them Windows falls back to Segoe UI and Consolas). Figma's +4%
+  letter spacing maps to `TextBlock.LetterSpacing`, line height to `LineHeight`.
+- Sliders: 1 px track and 12 px thumb, a number field on the right (86 px), min and max below the track. The
+  number field gets a border and accepts input after a double-click. Enter or clicking outside applies, Esc
+  cancels, ↑↓ step once (Shift: 10 steps). Out-of-range values are clamped and the border flashes red for
+  0.7 s.
+- PREVIEW: drawn with the same function as the overlay (`PenPainter.Paint`, Skia drawing straight into
+  `WriteableBitmap` memory), so it matches the real pen. Length 150 × pen size (max 230 px). When the pen
+  signal drops (after the hold time), it returns to a resting pose of X 20°, Y −10°. About 30 fps, redrawn only
+  when values change.
+- PEN STATUS, right side: the connected tablet's name (HID product string, `TabletInfo.Find`). Looks at the
+  device that last sent a pen report, then any Wacom digitizer, then any pen digitizer; otherwise NO
+  CONNECTION. Checked every 2 seconds.
+- Drag the window by any empty spot that isn't a control. Close (X) and Esc hide to the tray, ─ minimizes.
+- `--uisnapshot <png>`: shows the settings window at the top right for about 1.5 s with live updates, saves a
+  PNG and exits. Diagnostic environment variables: `GHOSTPEN_FAKEPEN=1` (a fake pen hovers with changing
+  tilt), `GHOSTPEN_RESET=1` (rebuild as RESET does), `GHOSTPEN_WITHOVERLAY=1` (run the overlay too),
+  `GHOSTPEN_DEBUG=1` (log preview rendering), `GHOSTPEN_PAGE=advanced|about|menu` (open that page or the
+  menu), `GHOSTPEN_FAKE_VERSION=0.0.9` (pretend to be an old version so the UPDATE button appears).
+- Problems met (in the WPF days; the Avalonia version guards against them the same way): the preview
+  disappeared after RESET (a new Image wasn't reconnected to the bitmap). Window dragging didn't work (a
+  ScrollViewer ate the mouse press). So dragging is handled in the tunneling PointerPressed phase, skipping
+  any control with a Cursor set (all interactive elements), then `BeginMoveDrag`.
+- Avalonia notes: a class named `Theme` collides with the `StyledElement.Theme` property, hence `Ui`. The
+  Fluent TextBox draws a background and border on hover and focus, so the `TextControl*` resources are
+  overridden with transparent. Check Avalonia APIs against the XML docs of the installed 12.2.1 package, not
+  memory (it differs from 11: for example `SystemDecorations` became `WindowDecorations`, and there's no
+  `FocusManager.ClearFocus`).
+- Editing source files with `Get-Content`/`Set-Content` in Windows PowerShell 5.1 corrupts non-ASCII
+  characters such as `°`. Use tools that read and write UTF-8.
 
-## 앱 아이콘 (2026-12-14)
+## 12. App icon
 
-- 사용자 디자인 `PenOverlay/Assets/icon.png`(257×257, 어두운 그라데이션 둥근 사각형 위 밝은 회색 펜)를 exe·트레이·창 아이콘으로 쓴다. 원본은 사용자 바탕화면 PNG 폴더의 icon-ghostpen-black.png. 밝은 배경용 icon-ghostpen-white.png도 있다(아직 안 씀).
-- 처음엔 SVG를 받아 앱 안의 작은 SVG 파서로 그렸으나, 같은 날 PNG로 바꾸면서 파서와 icon.svg는 지웠다(커밋 0a63050에 있음).
-- 트레이·창 아이콘은 PNG를 밉맵 선형 보간으로 줄인다. 큰 비율로 줄일 때 계단이 생기지 않게 하려는 것.
-- exe 아이콘은 빌드 때 만들 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. PNG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
+- `PenOverlay/Assets/icon.png` (257 × 257, a light gray pen on a dark gradient rounded square) is the exe,
+  tray and window icon. There's also a variant for light backgrounds that isn't used yet.
+- It started as an SVG drawn by a small SVG parser in the app; when it switched to PNG the parser and
+  `icon.svg` were removed (they're in commit 0a63050).
+- The tray and window icons scale the PNG down with mipmapped linear sampling, so large reductions don't get
+  jagged.
+- The exe icon can't be generated at build time, so `Assets/icon.ico` is committed. If the PNG changes,
+  rebuild it: run the built exe with `--export-icon PenOverlay/Assets/icon.ico`, then build again. The .ico
+  holds 32-bit BMP frames for 16–128 px and a PNG frame for 256 px (some programs can't read PNG frames at
+  small sizes).
 
-## 메뉴, Advanced·About, 업데이트 확인 (0.2.0, 2026-12-14)
+## 13. Menu, Advanced and About, update check (0.2.0)
 
-- 피그마의 햄버거 메뉴(RESET, ADVANCED, ABOUT, QUIT)와 Advanced·About 페이지를 앱에 넣었다. 메뉴는 팝업 창이 아니라 설정 창 안의 맨 위 층(`_overlay`)에 그린다. 메뉴 밖을 누르면 닫히고, Esc는 메뉴 → 하위 페이지 → 창 숨기기 순서로 닫는다. 하위 페이지는 메인 페이지 높이를 유지한다(`_mainHeight`).
-- RESET은 메인 페이지 값만 기본값으로 돌린다. Advanced 값(Startup, CheckUpdates, LogPerformance)은 그대로 둔다.
-- 업데이트 확인(`UpdateChecker`): 켜져 있으면 시작 5초 뒤와 24시간마다 `api.github.com/repos/iretional/ghost-pen/releases/latest`의 `tag_name`만 읽어 exe 버전(csproj `<Version>`)과 비교한다. 새 버전이면 메인 헤더와 About에 `UPDATE x.y.z` 버튼이 나오고, 누르면 releases/latest가 브라우저로 열린다. 릴리스 태그는 `v0.2.0` 꼴로 붙일 것. 실패하면 조용히 넘어가고 로그만 남긴다.
-- 시작 프로그램(`StartupEntry`): HKCU\Software\Microsoft\Windows\CurrentVersion\Run의 "Ghost Pen" 값. OPEN SETTINGS는 exe 경로만, RUN IN TRAY는 `--tray`를 붙여 창 없이 시작한다. 앱이 켜질 때마다 현재 exe 경로로 다시 써서, exe를 옮겨도 따라간다. DO NOTHING은 값을 지운다. 실제 로그인 시작은 아직 확인 못 함.
-- About의 FONTS 문구는 피그마와 다르다. 앱이 글꼴을 포함하지 않아서 "설치돼 있으면 SUIT·JetBrains Mono, 아니면 Segoe UI·Consolas"로 적었다.
-- 확인용 환경 변수(`--uisnapshot`과 함께): `GHOSTPEN_PAGE=advanced|about|menu`, `GHOSTPEN_FAKE_VERSION=0.0.9`(옛 버전인 척해서 업데이트 버튼을 띄움).
+- The ☰ menu (RESET, ADVANCED, ABOUT, QUIT) and the Advanced and About pages follow the Figma design. The
+  menu isn't a popup window; it's drawn on a top layer inside the settings window (`_overlay`). Clicking
+  outside closes it, and Esc closes the menu, then the sub-page, then hides the window. Sub-pages keep the
+  main page's height (`_mainHeight`).
+- Update check (`UpdateChecker`): when enabled, 5 seconds after start and every 24 hours it reads only
+  `tag_name` from `api.github.com/repos/iretional/ghost-pen/releases/latest` and compares it with the exe's
+  version (csproj `<Version>`). If it's newer, an `UPDATE x.y.z` button appears in the main header and on
+  About, opening releases/latest in the browser. Failures are silent apart from a log line.
+- Start with Windows (`StartupEntry`): the "Ghost Pen" value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. OPEN SETTINGS writes just the exe path; RUN IN TRAY
+  adds `--tray` to start without the window. It's rewritten with the current exe path every time the app
+  starts, so it follows the exe if it moves. DO NOTHING deletes the value. Starting at sign-in hasn't been
+  tested yet.
+- About's FONTS text differs from Figma because the app doesn't bundle fonts: "SUIT and JetBrains Mono (both
+  SIL OFL 1.1) when installed; otherwise Segoe UI and Consolas."
