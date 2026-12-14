@@ -48,6 +48,15 @@ sealed unsafe class PenInput
 
     public PenState State { get; } = new();
 
+    /// <summary>Set by the UI when it goes idle; the next in-range report calls <see cref="Wake"/> once.</summary>
+    public volatile bool WakeRequested;
+    public Action? Wake;
+
+    void WakeIfNeeded()
+    {
+        if (WakeRequested && State.InRange) { WakeRequested = false; Wake?.Invoke(); }
+    }
+
     WndProcDelegate? _proc; // kept alive for the lifetime of the input window
 
     /// <summary>
@@ -70,7 +79,7 @@ sealed unsafe class PenInput
             LogDevices();
             while (GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
         })
-        { IsBackground = true, Name = "PenInput", Priority = System.Threading.ThreadPriority.AboveNormal };
+        { IsBackground = true, Name = "PenInput" };
         t.Start();
     }
 
@@ -163,6 +172,7 @@ sealed unsafe class PenInput
         else s.Tip = false;
         s.LastReportTick = Environment.TickCount64;
         if (s.ReportCount++ == 0) Log.Write("First pen report (Wacom vendor mode)");
+        WakeIfNeeded();
     }
     void ParseReport(Device dev, byte* report, uint len)
     {
@@ -205,6 +215,7 @@ sealed unsafe class PenInput
 
         if (any)
         {
+            WakeIfNeeded();
             s.LastReportTick = Environment.TickCount64;
             if (s.ReportCount++ == 0)
                 Log.Write($"First pen report: tilt={(s.HasTilt ? $"{s.TiltX:F1},{s.TiltY:F1}" : "n/a")} pressure={s.Pressure:F2} from {dev.Name}");

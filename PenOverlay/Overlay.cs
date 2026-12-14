@@ -9,8 +9,9 @@ namespace PenOverlay;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        bool bench = Array.IndexOf(args, "--bench") >= 0;
         Log.Reset();
         Settings.Load();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -26,13 +27,13 @@ static class Program
             Visible = true,
         };
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("설정…", null, (_, _) => ShowSettings());
-        menu.Items.Add("종료", null, (_, _) => app.Shutdown());
+        menu.Items.Add("Settings…", null, (_, _) => ShowSettings());
+        menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowSettings();
 
-        new OverlayWindow().Show();
-        ShowSettings();
+        new OverlayWindow(bench).Show();
+        if (!bench) ShowSettings();
         app.Run();
         Settings.Save();
     }
@@ -48,8 +49,14 @@ sealed class OverlayWindow : Window
     readonly PenVisual _visual;
     IntPtr _hwnd;
 
-    public OverlayWindow()
+    readonly bool _bench;
+    readonly System.Diagnostics.Stopwatch _benchClock = new();
+    int _benchFrames;
+    TimeSpan _benchCpu0;
+
+    public OverlayWindow(bool bench = false)
     {
+        _bench = bench;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -63,8 +70,8 @@ sealed class OverlayWindow : Window
         Settings.Changed += () => { ApplySize(); _visual.Dirty = true; };
     }
 
-    // The pen can point in any direction from the centre, so the window is twice its reach.
-    void ApplySize() => Width = Height = 2 * (PenVisual.Reach(Settings.Current) + 30);
+    // The window only has to cover the pen's bounding box, which is re-centred every frame.
+    void ApplySize() => Width = Height = PenVisual.WindowSize(Settings.Current);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -74,23 +81,79 @@ sealed class OverlayWindow : Window
         SetWindowLongPtr(_hwnd, GWL_EXSTYLE,
             new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
 
+        // Never compete with the drawing app for CPU.
+        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; } catch { }
+
+        _input.Wake = () => Dispatcher.BeginInvoke(new Action(HookFrames));
         _input.Start();
+        HookFrames();
+    }
+
+    bool _hooked;
+    int _idleFrames, _frame;
+
+    void HookFrames()
+    {
+        if (_hooked) return;
+        _hooked = true; _idleFrames = 0;
         CompositionTarget.Rendering += OnFrame;
     }
 
+    // With the pen away there is nothing to animate: stop the per-frame callback entirely
+    // (WPF then stops rendering) until the input thread sees the pen again.
+    void UnhookFrames()
+    {
+        _hooked = false;
+        CompositionTarget.Rendering -= OnFrame;
+        _input.WakeRequested = true;
+    }
+
+    // --bench: drive the pen with synthetic tilt and pressure and log what it costs.
+    // The first 2 s are warm-up (JIT, first render) and are not counted.
+    void BenchStep()
+    {
+        if (!_benchClock.IsRunning) _benchClock.Start();
+        double t = _benchClock.Elapsed.TotalSeconds;
+        var s = _input.State;
+        s.InRange = true; s.HasTilt = true; s.LastReportTick = Environment.TickCount64;
+        s.TiltX = 45 * Math.Sin(t * 3); s.TiltY = 35 * Math.Cos(t * 2);
+        s.Tip = true; s.Pressure = 0.5 + 0.5 * Math.Sin(t * 5);
+        if (t < 2) return;
+        var cpuNow = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+        if (_benchFrames++ == 0) { _benchCpu0 = cpuNow; _benchT0 = t; return; }
+        if (t >= 8)
+        {
+            double dt = t - _benchT0, cpu = (cpuNow - _benchCpu0).TotalSeconds / dt * 100;
+            Log.Write($"bench: {(_benchFrames - 1) / dt:F1} fps, {cpu:F1}% of one core, window {ActualWidth:F0} DIP, scale {Settings.Current.Scale:F1}");
+            Application.Current.Shutdown();
+        }
+    }
+    double _benchT0;
     void OnFrame(object? sender, EventArgs e)
     {
-        if (_visual.Step() && GetCursorPos(out POINT p) && GetWindowRect(_hwnd, out RECT r))
+        if (_bench) BenchStep();
+        if (!_visual.Step())
+        {
+            if (!_bench && ++_idleFrames > 90) UnhookFrames();
+            return;
+        }
+        _idleFrames = 0;
+        if (GetCursorPos(out POINT p) && GetWindowRect(_hwnd, out RECT r) && ActualWidth > 0)
         {
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
-            SetWindowPos(_hwnd, HWND_TOPMOST, p.X - w / 2, p.Y - h / 2, 0, 0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            double pxPerDip = w / ActualWidth;
+            var tip = _visual.TipOffset; // tip position relative to the window centre, DIPs
+            // Re-asserting topmost every frame fights with menus/tooltips; do it once a second.
+            bool raise = _frame++ % 60 == 0;
+            SetWindowPos(_hwnd, HWND_TOPMOST,
+                p.X - (int)Math.Round(w / 2.0 + tip.X * pxPerDip), p.Y - (int)Math.Round(h / 2.0 + tip.Y * pxPerDip), 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (raise ? 0 : SWP_NOZORDER));
         }
     }
 
     const int GWL_EXSTYLE = -20;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-    const uint SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
+    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     static readonly IntPtr HWND_TOPMOST = new(-1);
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
@@ -110,8 +173,36 @@ sealed class PenVisual : FrameworkElement
     const double PenLength = 300, PenWidth = 13, ConeLength = 30;
     const int TimeoutMs = 250; // treat the pen as gone if no report for this long
 
-    /// <summary>How far from the tip the drawing can extend, in DIPs.</summary>
-    public static double Reach(Settings s) => PenLength * s.Scale + s.HoverLift;
+    static double Pad(Settings s) => 24 * s.Scale + 10; // pressure ring / stroke width around the box
+
+    /// <summary>Window side in DIPs: the pen's bounding box is never larger than its length.</summary>
+    public static double WindowSize(Settings s) => PenLength * s.Scale + s.HoverLift + 2 * Pad(s);
+
+    /// <summary>Where the tip is drawn, relative to the window centre (DIPs).</summary>
+    public Vector TipOffset { get; private set; }
+
+    Vector _axis, _ground; // tip-to-tail and shadow vectors of the last redraw
+
+    // Projects the smoothed tilt into screen space and re-centres the bounding box.
+    void UpdateGeometry(Settings cfg)
+    {
+        // Pen axis in tablet space (x right, y toward user, z up), from tip to tail.
+        double ax = Math.Tan(Math.Clamp(_tx, -80, 80) * Math.PI / 180);
+        double ay = Math.Tan(Math.Clamp(_ty, -80, 80) * Math.PI / 180);
+        double len = Math.Sqrt(ax * ax + ay * ay + 1);
+        double dx = ax / len, dy = ay / len, dz = 1 / len;
+
+        // Oblique projection: looking down at the surface from the camera elevation.
+        double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180, l = PenLength * cfg.Scale;
+        _axis = new Vector(dx, dy * Math.Sin(el) - dz * Math.Cos(el)) * l;
+        _ground = new Vector(dx, dy * Math.Sin(el)) * l; // shadow = footprint on the surface
+
+        double tailY = _axis.Y - _lift;
+        double minX = Math.Min(0, _axis.X), maxX = Math.Max(0, _axis.X);
+        double minY = Math.Min(0, tailY), maxY = Math.Max(0, tailY);
+        if (cfg.ShowShadow) { minY = Math.Min(minY, _ground.Y); maxY = Math.Max(maxY, _ground.Y); }
+        TipOffset = new Vector(-(minX + maxX) / 2, -(minY + maxY) / 2);
+    }
 
     readonly PenState _s;
     long _lastActiveTick = -100000;
@@ -155,12 +246,13 @@ sealed class PenVisual : FrameworkElement
 
         // Redrawing the layered window is the expensive part, so only do it when something
         // visible actually changed; following the cursor just moves the window.
-        if (Dirty || Math.Abs(_tx - _dTx) > 0.05 || Math.Abs(_ty - _dTy) > 0.05 ||
+        if (Dirty || Math.Abs(_tx - _dTx) > 0.1 || Math.Abs(_ty - _dTy) > 0.1 ||
             Math.Abs(_pressure - _dPressure) > 0.002 || Math.Abs(_alpha - _dAlpha) > 0.002 ||
             Math.Abs(_lift - _dLift) > 0.1 || _s.Eraser != _dEraser)
         {
             Dirty = false;
             (_dTx, _dTy, _dPressure, _dAlpha, _dLift, _dEraser) = (_tx, _ty, _pressure, _alpha, _lift, _s.Eraser);
+            UpdateGeometry(cfg);
             InvalidateVisual();
         }
         return _alpha > 0;
@@ -173,18 +265,9 @@ sealed class PenVisual : FrameworkElement
         double scale = cfg.Scale, width = PenWidth * scale;
         dc.PushOpacity(_alpha * Math.Clamp(cfg.Opacity, 0, 1));
 
-        var tip = new Point(ActualWidth / 2, ActualHeight / 2);
-
-        // Pen axis in tablet space (x right, y toward user, z up), from tip to tail.
-        double ax = Math.Tan(Math.Clamp(_tx, -80, 80) * Math.PI / 180);
-        double ay = Math.Tan(Math.Clamp(_ty, -80, 80) * Math.PI / 180);
-        double len = Math.Sqrt(ax * ax + ay * ay + 1);
-        double dx = ax / len, dy = ay / len, dz = 1 / len;
-
-        // Oblique projection: looking down at the surface from the camera elevation.
+        var tip = new Point(ActualWidth / 2, ActualHeight / 2) + TipOffset;
+        Vector axis = _axis, ground = _ground;
         double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
-        var axis = new Vector(dx, dy * Math.Sin(el) - dz * Math.Cos(el)) * (PenLength * scale);
-        var ground = new Vector(dx, dy * Math.Sin(el)) * (PenLength * scale); // shadow = footprint on the surface
 
         if (cfg.ShowShadow)
         {

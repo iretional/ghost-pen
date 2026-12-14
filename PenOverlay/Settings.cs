@@ -54,7 +54,7 @@ sealed class SettingsWindow : Window
 
     public SettingsWindow()
     {
-        Title = "Pen Overlay 설정";
+        Title = "Pen Overlay Settings";
         Width = 400;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -72,20 +72,20 @@ sealed class SettingsWindow : Window
     {
         _panel.Children.Clear();
         var s = Settings.Current;
-        Slider("불투명도", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
-        Slider("펜 크기", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}배");
-        Slider("시점 각도 (90° = 수직으로 내려다봄)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°");
-        Slider("반응 속도 (낮을수록 부드럽게)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
-        Slider("호버 시 띄우는 높이", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
-        Slider("신호 끊김 후 유지 시간", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
-        Check("그림자 표시", s.ShowShadow, v => s.ShowShadow = v);
-        Check("필압 링 표시", s.ShowPressureRing, v => s.ShowPressureRing = v);
-        Check("기울기 좌우 반전", s.FlipTiltX, v => s.FlipTiltX = v);
-        Check("기울기 앞뒤 반전", s.FlipTiltY, v => s.FlipTiltY = v);
+        Slider("Opacity", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
+        Slider("Pen size", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}x");
+        Slider("View angle (90° = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°");
+        Slider("Responsiveness (lower = smoother)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
+        Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
+        Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
+        Check("Show shadow", s.ShowShadow, v => s.ShowShadow = v);
+        Check("Show pressure ring", s.ShowPressureRing, v => s.ShowPressureRing = v);
+        Check("Flip tilt left/right", s.FlipTiltX, v => s.FlipTiltX = v);
+        Check("Flip tilt forward/back", s.FlipTiltY, v => s.FlipTiltY = v);
 
-        var reset = new Button { Content = "기본값으로", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        var reset = new Button { Content = "Reset to defaults", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         reset.Click += (_, _) => { Settings.Reset(); Build(); Settings.Save(); };
-        var quit = new Button { Content = "앱 종료", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 14, 0, 0) };
+        var quit = new Button { Content = "Quit app", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 14, 0, 0) };
         quit.Click += (_, _) => Application.Current.Shutdown();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(reset);
@@ -93,7 +93,7 @@ sealed class SettingsWindow : Window
         _panel.Children.Add(buttons);
         _panel.Children.Add(new TextBlock
         {
-            Text = "변경 사항은 바로 적용되고 자동 저장됩니다. 창을 닫으면 작업 표시줄로 최소화되고 앱은 계속 실행됩니다.",
+            Text = "Changes apply immediately and are saved automatically. Closing this window minimizes it to the taskbar; the app keeps running.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, Margin = new Thickness(0, 12, 0, 0),
         });
     }
