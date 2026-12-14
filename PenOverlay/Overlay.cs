@@ -112,7 +112,10 @@ sealed class PenVisual : FrameworkElement
     const double Smoothing = 0.35;        // 0..1, higher = snappier
     const int TimeoutMs = 250;            // hide if no report for this long
 
+    const int HoldMs = 600;               // keep showing this long after proximity is lost
+
     readonly PenState _s;
+    long _lastActiveTick = -100000;
     double _tx, _ty, _pressure, _alpha, _lift;
 
     static readonly Brush Body = Frozen(Color.FromArgb(225, 45, 48, 54));
@@ -128,10 +131,14 @@ sealed class PenVisual : FrameworkElement
     /// <summary>Advances smoothing; returns true while the pen is visible.</summary>
     public bool Step()
     {
-        bool active = _s.InRange && Environment.TickCount64 - _s.LastReportTick < TimeoutMs;
-        double targetAlpha = active ? 1 : 0;
+        long now = Environment.TickCount64;
+        bool active = _s.InRange && now - _s.LastReportTick < TimeoutMs;
+        if (active) _lastActiveTick = now;
+        // Near the edge of hover range the tablet drops in and out of proximity many times a
+        // second; hold the pen through short dropouts and fade out slowly instead of blinking.
+        bool show = now - _lastActiveTick < HoldMs;
         bool wasVisible = _alpha > 0.01;
-        _alpha += (targetAlpha - _alpha) * 0.4;
+        _alpha += ((show ? 1 : 0) - _alpha) * (show ? 0.4 : 0.08);
         if (active)
         {
             _tx += (_s.TiltX - _tx) * Smoothing;
