@@ -100,7 +100,8 @@ sealed class PenVisual : FrameworkElement
     const double PenWidth = 13;
     const double ConeLength = 30;
     const double CameraElevationDeg = 55; // viewing angle above the tablet surface (90 = straight down)
-    const double HoverLift = 44;          // DIPs the pen floats above its shadow at maximum hover height
+    const double PenOpacity = 0.25;       // overall opacity of the virtual pen
+    const double HoverLift = 0;           // DIPs the pen floats above its shadow at maximum hover height (0 = always on the surface)
     const double Smoothing = 0.35;        // 0..1, higher = snappier
     const int TimeoutMs = 250;            // hide if no report for this long
 
@@ -136,7 +137,7 @@ sealed class PenVisual : FrameworkElement
             _tx += (_s.TiltX - _tx) * Smoothing;
             _ty += (_s.TiltY - _ty) * Smoothing;
             _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
-            _lift += ((_s.Tip ? 0 : 4 + _s.Hover * HoverLift) - _lift) * 0.4;
+            _lift += ((_s.Tip ? 0 : _s.Hover * HoverLift) - _lift) * 0.4;
         }
         bool visible = _alpha > 0.01;
         if (visible || wasVisible) InvalidateVisual();
@@ -146,7 +147,7 @@ sealed class PenVisual : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         if (_alpha <= 0.01) return;
-        dc.PushOpacity(_alpha);
+        dc.PushOpacity(_alpha * PenOpacity);
 
         var tip = new Point(ActualWidth / 2, ActualHeight / 2);
 
