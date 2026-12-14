@@ -1,0 +1,77 @@
+# Changelog
+
+Every Ghost Pen release, newest first. Each version gets an entry here before it is released, and the same
+text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
+`GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
+
+## 0.2.1 (2026-12-15)
+
+### New
+
+- **Show / hide shortcut** (☰ → SHORTCUTS): one system-wide shortcut turns the pen off and on again,
+  `Ctrl+Shift+Alt+P` by default. It works while another app has the keyboard and while Ghost Pen sits in
+  the tray. Click the keys to record new ones: Esc cancels, Backspace clears the shortcut, and RESET TO
+  DEFAULT brings back `Ctrl+Shift+Alt+P`. If another app already uses the keys, the page says so and the old
+  shortcut stays. The pen is always shown again after Ghost Pen restarts. While it is hidden, the main page
+  shows PEN HIDDEN (SHORTCUT).
+- **Tray icon** (☰ → ADVANCED → TRAY ICON): AUTO, DARK or LIGHT. LIGHT is the same icon with dark and light
+  swapped, for a light taskbar. AUTO picks it from the system's light or dark mode and follows changes.
+- **macOS alpha, untested.** A first Mac build, for Apple Silicon and for Intel Macs. It has never been run
+  with a tablet on a real Mac: it was only built and started on one of GitHub's Intel Mac test machines,
+  without a tablet. Expect problems, and please report what you see. See the README for how to open it.
+- **About → MY WORKS:** a link to the author's portfolio, next to GITHUB.
+
+### Changed
+
+- **REPORT A PROBLEM** moved from About to the ☰ menu, under ADVANCED. It now opens GitHub's bug report form
+  with your tablet, Ghost Pen version, OS and log already filled in, and also copies the full report to the
+  clipboard (long logs are cut to fit in the link). Nothing is sent until you submit the form yourself.
+- The issue forms ask for the OS version instead of the Windows version.
+
+### For developers
+
+- The project is now called GhostPen everywhere (folder, namespace, `GhostPen.sln`), and the code is split
+  into folders by job: `Input`, `Drawing`, `Overlay`, `Services`, `Ui`, `Mac`. New:
+  [CONTRIBUTING.md](CONTRIBUTING.md), a short tour for first-time contributors.
+- One project builds for both systems (target framework `net9.0`, was `net9.0-windows`); `Os.cs` picks the
+  platform code at run time.
+- Pen smoothing and `--bench` moved out of the Windows overlay (`Overlay/PenMotion.cs`, `Overlay/Bench.cs`),
+  so the Windows and Mac overlays share them. `GHOSTPEN_WINDOW_OVERLAY=1` runs the Mac-style overlay on
+  Windows.
+- The Mac app is built, signed ad hoc and started without a tablet by `.github/workflows/macos.yml`
+  (`scripts/package-macos.sh`, `scripts/smoke-macos.sh`).
+- Developer notes are in English. README: test videos play inline, and a Performance section with
+  0.2.0 measurements.
+
+### Checked
+
+- Windows 11 with the Wacom Intuos Pro M: builds without warnings, settings pages and pen pictures
+  (`--uisnapshot`, `--snapshot`), `--bench` at 60 fps on about 3.4% of one core. The shortcut registers and
+  toggles the pen; the key press itself was simulated, not typed.
+- macOS, on a GitHub Actions Intel Mac without a tablet (`scripts/smoke-macos.sh`): the app starts, draws the
+  pen, shows the settings and About pages, installs the pen event monitors, sets up the overlay window and
+  registers the shortcut. `--bench` ran at 30 fps on about half a core there, but that machine is a virtual
+  Mac without a graphics card, so real Macs should do better; it hasn't been measured on one. The Apple
+  Silicon build was made on the same machine and has not been started at all. Pen input is untested.
+
+## 0.2.0 (2026-12-14)
+
+### New
+
+- **Menu (☰)** next to the window buttons: Reset, Advanced, About, Quit.
+- **Advanced**
+  - **Startup:** do nothing, open the settings, or run quietly in the tray when you sign in to Windows.
+  - **Updates:** checks GitHub for a newer version when Ghost Pen starts and once a day. Can be turned off;
+    *Check now* is there too.
+  - **Diagnostics:** performance log, open the log, open the settings folder.
+- **About:** version, update status, your tablet and display, and links (GitHub, report a problem).
+- **Update notice:** when a newer release is out, an **UPDATE** button appears next to the menu and opens the
+  download page. From 0.2.0 on, you'll see new versions in the app.
+
+The update check only reads the latest release's version number from GitHub. Nothing about you is sent.
+
+## 0.1.0 (2026-12-14)
+
+First public preview: a virtual pen on your screen that follows your tablet pen's tilt, pressure and hover
+height. Windows 10/11, 64-bit, one exe with nothing to install. Tested on a Wacom Intuos Pro M (PTH-660)
+with Windows 11 and the Wacom driver.

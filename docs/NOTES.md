@@ -179,8 +179,8 @@ with this first instead of guessing** (it tells input problems from drawing prob
 
 ## 7. Settings
 
-Saved in `settings.json` next to the exe; changes in the settings window apply immediately and are saved
-within 0.4 s.
+Saved in `settings.json` next to the exe (on macOS in `~/Library/Application Support/Ghost Pen`); changes in
+the settings window apply immediately and are saved within 0.4 s.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -195,13 +195,15 @@ within 0.4 s.
 | `ShowShadow` | true | Shadow |
 | `ShowPressureRing` | false | Pressure ring |
 | `FlipTiltX`, `FlipTiltY` | false | Reverse tilt |
-| `Startup` | `none` | Start with Windows: `none`, `settings` (open the window), `tray` (start in the tray) |
+| `Startup` | `none` | At sign-in: `none`, `settings` (open the window), `tray` (start in the tray) |
+| `TrayIcon` | `auto` | Tray icon: `auto` (follow the system's light or dark mode), `dark`, `light` |
+| `ToggleShortcut` | `Ctrl+Shift+Alt+P` | System-wide shortcut that shows or hides the pen; `""` = none. Modifiers `Ctrl`, `Shift`, `Alt`, `Meta` (Win / Cmd) plus a letter, digit or F1–F12 |
 | `CheckUpdates` | true | Check GitHub for a newer release |
 | `LogPerformance` | false | Same as `--stats`: log performance once a second |
 | (removed) `TiltOffsetX/Y` | - | Upright calibration. Removed on 2026-12-14 together with the Calibrate button. The window only shows the live pen tilt |
 
-RESET (in the ☰ menu) restores the main page's values only; `Startup`, `CheckUpdates` and `LogPerformance`
-are kept.
+RESET (in the ☰ menu) restores the main page's values only; the Advanced and Shortcuts settings are kept.
+Hiding the pen with the shortcut (`Settings.PenHidden`) is not saved: the pen is shown again after a restart.
 
 > A motion trail feature was built and then removed completely at the author's request (commits
 > 513e040–44fa352). Don't add it back.
@@ -222,8 +224,9 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 
 | File | Role |
 |---|---|
-| `Program.cs` | Entry point, command-line flags, Avalonia app, tray icon and menu |
+| `Program.cs` | Entry point, command-line flags, Avalonia app, tray icon and menu, the show / hide shortcut, which overlay to start |
 | `Settings.cs` | All settings, loading and saving `settings.json` |
+| `Os.cs` | Windows or macOS, and the folder for settings and the log |
 | `Log.cs` | `ghost-pen.log` |
 | `Input/PenState.cs` | The latest pen state (tilt, pressure, contact, ...) shared by input and drawing |
 | `Input/PenInput.cs` | Input thread, Raw Input registration, finding devices |
@@ -231,15 +234,22 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Input/TabletInfo.cs` | The connected tablet's name |
 | `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
 | `Drawing/PenShape.cs` | The pen's 3D outline, made from `Assets/pen.svg` |
-| `Overlay/Overlay.cs` | Windows overlay: layered window, drawing thread, smoothing filter, cursor prediction, `--snapshot`, `--bench` |
+| `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |
+| `Overlay/Overlay.cs` | Windows overlay: layered window, drawing thread, cursor prediction, `--snapshot` |
+| `Overlay/WindowOverlay.cs` | macOS overlay (and Windows with `GHOSTPEN_WINDOW_OVERLAY=1`): a transparent Avalonia window that follows the cursor |
+| `Overlay/Bench.cs` | `--bench` |
+| `Mac/MacPenInput.cs` | macOS: pen data from `NSEvent` monitors |
+| `Mac/MacNative.cs` | macOS: the AppKit calls, through the Objective-C runtime |
+| `Mac/Info.plist` | macOS: the app bundle's Info.plist (version filled in by `scripts/package-macos.sh`) |
 | `Overlay/Stats.cs` | `--stats` and the Log performance option |
 | `Services/UpdateChecker.cs` | Checks GitHub for a newer release |
-| `Services/StartupEntry.cs` | Start with Windows |
+| `Services/StartupEntry.cs` | Start at sign-in (Windows Run key, macOS launch agent) |
+| `Services/Hotkey.cs` | `KeyCombo` (a shortcut, parsing and display) and `GlobalHotkey` (registering it with the system) |
 | `Services/Shell.cs` | Opens links, files and folders |
-| `Services/ProblemReport.cs` | About → REPORT A PROBLEM: the prefilled bug report |
+| `Services/ProblemReport.cs` | ☰ → REPORT A PROBLEM: the prefilled bug report |
 | `Ui/Ui.cs` | Colors, fonts, icons and text styles of the settings window |
 | `Ui/SettingsWindow.cs` | The window, page switching, header, ☰ menu, update button |
-| `Ui/SettingsWindow.Main.cs`, `.Advanced.cs`, `.About.cs` | One file per page |
+| `Ui/SettingsWindow.Main.cs`, `.Shortcuts.cs`, `.Advanced.cs`, `.About.cs` | One file per page |
 | `Ui/SettingsWindow.Parts.cs` | Shared building blocks: sections, sliders, chips, buttons |
 | `Ui/SettingsWindow.Snapshot.cs` | `--uisnapshot` |
 | `Ui/NumberInput.cs`, `Ui/LineSlider.cs` | The slider's number box and track |
@@ -252,10 +262,18 @@ locks, so be careful when adding logic that needs several fields from the same m
 
 - Commits go straight to `main`.
 - Everything in the repo is in English: UI strings, code comments, docs.
-- Don't commit `bin/`, `obj/`, `dist/`, `publish/` or `*.log`. `settings.json` and the log are created next
-  to the exe.
-- Releases are self-contained single exes built with the `dotnet publish` command in the README and attached
-  to a GitHub release tagged like `v0.2.0` (the update check compares that tag with the exe's `<Version>`).
+- Don't commit `bin/`, `obj/`, `dist/`, `publish/`, `out/`, `smoke/` or `*.log`. `settings.json` and the log
+  are created next to the exe.
+- **Every release is recorded.** Before releasing, add the version's section to `CHANGELOG.md` (new,
+  changed, for developers, what was checked), including everything committed since the last release, and
+  use the same text for the GitHub release notes.
+- Releases: bump `<Version>` in the csproj, then attach to a GitHub release tagged like `v0.2.1` (the update
+  check compares that tag with the exe's `<Version>`):
+  - Windows: the self-contained single exe from the `dotnet publish` command in the README, renamed
+    `GhostPen-<version>-win-x64.exe`.
+  - macOS: run the **macOS alpha build** workflow with `release_tag` set; it attaches
+    `GhostPen-<version>-macos-arm64-alpha-untested.zip` and the `x64` one. Keep the alpha warning in the
+    release notes until someone has tested it on a real Mac.
   SkiaSharp and HarfBuzz native DLLs are packed into the exe and extracted on first run
   (`IncludeNativeLibrariesForSelfExtract`). The `libSkiaSharp.pdb` etc. that publish also writes (about
   100 MB) are for debugging and can be deleted.
@@ -295,8 +313,8 @@ locks, so be careful when adding logic that needs several fields from the same m
 - `--uisnapshot <png>`: shows the settings window at the top right for about 1.5 s with live updates, saves a
   PNG and exits. Diagnostic environment variables: `GHOSTPEN_FAKEPEN=1` (a fake pen hovers with changing
   tilt), `GHOSTPEN_RESET=1` (rebuild as RESET does), `GHOSTPEN_WITHOVERLAY=1` (run the overlay too),
-  `GHOSTPEN_DEBUG=1` (log preview rendering), `GHOSTPEN_PAGE=advanced|about|menu` (open that page or the
-  menu), `GHOSTPEN_FAKE_VERSION=0.0.9` (pretend to be an old version so the UPDATE button appears).
+  `GHOSTPEN_DEBUG=1` (log preview rendering), `GHOSTPEN_PAGE=shortcuts|recording|advanced|about|menu` (open
+  that page or the menu; `recording` is the Shortcuts page waiting for keys), `GHOSTPEN_FAKE_VERSION=0.0.9` (pretend to be an old version so the UPDATE button appears).
 - Problems met (in the WPF days; the Avalonia version guards against them the same way): the preview
   disappeared after RESET (a new Image wasn't reconnected to the bitmap). Window dragging didn't work (a
   ScrollViewer ate the mouse press). So dragging is handled in the tunneling PointerPressed phase, skipping
@@ -336,16 +354,89 @@ locks, so be careful when adding logic that needs several fields from the same m
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. OPEN SETTINGS writes just the exe path; RUN IN TRAY
   adds `--tray` to start without the window. It's rewritten with the current exe path every time the app
   starts, so it follows the exe if it moves. DO NOTHING deletes the value. Starting at sign-in hasn't been
-  tested yet.
+  tested yet. On macOS the same choice writes `~/Library/LaunchAgents/io.github.iretional.ghostpen.plist`
+  (untested).
 - About's FONTS text differs from Figma because the app doesn't bundle fonts: "SUIT and JetBrains Mono (both
   SIL OFL 1.1) when installed; otherwise Segoe UI and Consolas."
 
 ## 14. REPORT A PROBLEM (0.2.1)
 
-- About → REPORT A PROBLEM opens the bug report form (`issues/new?template=bug_report.yml`) with fields
+- ☰ → REPORT A PROBLEM (under ADVANCED; it was on About until the design moved it) opens the bug report form (`issues/new?template=bug_report.yml`) with fields
   filled through the link: `tablet` (tablet name), `version` (Ghost Pen version and OS) and `log` (a summary:
   version, OS, .NET, display, tablet, pen report count, then `ghost-pen.log`). These query names are the
   field `id`s in `.github/ISSUE_TEMPLATE/bug_report.yml`; rename one and the prefill silently stops working.
 - The log in the link is cut to 4,000 characters (keeping the start, where the device list is, and the end),
   because long links break. The full text is also copied to the clipboard.
 - The app sends nothing itself. The form opens in the browser and the user reviews it before submitting.
+
+## 15. Shortcuts page and tray icon (0.2.1)
+
+- Designed in Figma first ("Settings window / SHORTCUTS", "SHORTCUTS (recording)", component
+  "Mono / Shortcut row"), then ported. There is one shortcut on purpose: SHOW / HIDE PEN.
+- `GlobalHotkey` (`Services/Hotkey.cs`) registers it with the system so it works while another app has the
+  keyboard. Windows: `RegisterHotKey` on a small thread with its own message queue (`MOD_NOREPEAT`, so holding
+  the keys toggles once). macOS: Carbon `RegisterEventHotKey`, which needs no Accessibility permission.
+  `Set` returns false when the system refuses (normally because another app has the keys); then the old
+  shortcut stays and the page shows why.
+- Recording: clicking the keys unregisters the current shortcut first (otherwise pressing it again would fire
+  it instead of reaching the window), then the window's tunneling KeyDown handler takes the next combination.
+  A letter or digit needs Ctrl, Alt or Win/Cmd, so plain typing can never trigger it; F1–F12 may be used
+  alone. Esc cancels, Backspace clears, leaving the page or the window losing focus cancels.
+- The shortcut flips `Settings.PenHidden`, which `PenMotion` treats like "don't show" (the pen fades out the
+  normal way). It isn't saved.
+- Checked on Windows: registration (another process can no longer register the same keys) and the toggle
+  (by posting `WM_HOTKEY` to the hotkey thread). Real key presses couldn't be sent from the test shell, so
+  pressing the keys by hand is still to be confirmed.
+- TRAY ICON (Advanced): LIGHT is `Assets/icon.png` with red, green and blue inverted (`AppIcon.Render(light:
+  true)`), so no second image is needed. AUTO reads `SystemUsesLightTheme` (the taskbar's mode, which can
+  differ from the apps' mode) on Windows and Avalonia's platform theme elsewhere, and follows changes.
+
+## 16. macOS alpha (0.2.1)
+
+Nobody has run this with a tablet on a real Mac. What's below is from Apple's documentation, not
+measurement; treat every point as a guess until a tester's log confirms it.
+
+- **Input** (`Mac/MacPenInput.cs`): `NSEvent` global and local monitors for mouse events (1–7, 25–27),
+  `tabletPoint` (23) and `tabletProximity` (24). A global monitor gets copies of events sent to other apps
+  and can't change or block them, so pen input in drawing apps is untouched; Apple says only key events need
+  Accessibility permission. Tablet data also arrives as mouse events with subtype 1 (tablet point) or 2
+  (tablet proximity); `subtype` is only asked of mouse events, because asking other events throws an
+  Objective-C exception, which would crash the app from inside a callback.
+- `tilt` is −1..1 per axis; −x is left, −y is toward the top (Apple). It's converted with an assumed 60° at
+  1.0, and y is flipped so + leans toward the user like on Windows. Both are unverified: FLIP L/R and FLIP F/B
+  fix a wrong direction, the 60° may need changing. `pressure` 0..1. Proximity gives `pointingDeviceType`
+  (3 = eraser) and `vendorID` (0x056A = Wacom); the tablet's name comes from that, since there is no HID
+  product string here. The first 40 events are logged with raw values.
+- macOS only sends events while the pen moves, so a pause in reports doesn't mean the pen left.
+  `PenState.EventsOnlyOnMove` makes "live" depend on proximity only. If a driver never sends proximity
+  events, the pen would stay visible after leaving; check the log for `mac proximity` lines.
+- **Overlay** (`Overlay/WindowOverlay.cs`): a borderless, transparent Avalonia window with the pen drawn
+  through `ICustomDrawOperation` and the Skia lease, by the same `PenPainter`. After it opens, the NSWindow
+  gets `ignoresMouseEvents`, level 1000 (screen saver, above menus and the Dock), no shadow and
+  `canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary`. It's moved with `setFrameOrigin:` to
+  `NSEvent.mouseLocation` (bottom-left origin, points), shown with `orderFrontRegardless` (never activates)
+  and hidden with `orderOut:`. One step per screen refresh (`RequestAnimationFrame`) while the pen shows, a
+  50 ms timer otherwise. On Windows (`GHOSTPEN_WINDOW_OVERLAY=1`) `--bench` measured 60 fps at about 10% of
+  one core, versus 3.4% for the layered window, because the whole window is redrawn each frame.
+- **AppKit from C#** (`Mac/MacNative.cs`): `objc_msgSend` with typed P/Invoke signatures; blocks for the
+  monitors are built by hand as global blocks (`_NSConcreteGlobalBlock`, flag `BLOCK_IS_GLOBAL`) whose
+  invoke pointer is an `UnmanagedCallersOnly` function. Methods returning a 16-bit value (`subtype`) are
+  read as `short`, because the upper register bits aren't defined.
+- **Packaging** (`scripts/package-macos.sh`, run by `.github/workflows/macos.yml` on `macos-latest`): a
+  plain self-contained publish into `Ghost Pen.app/Contents/MacOS` (not single-file, so `codesign` signs
+  each native library), Info.plist from `Mac/Info.plist`, an `.icns` made with `sips` and `iconutil`, an ad
+  hoc signature (Apple Silicon refuses unsigned code) and a zip made with `ditto`. Not notarized: users have
+  to allow it once in Privacy & Security. `scripts/smoke-macos.sh` then starts the arm64 app without a tablet:
+  `--snapshot`, `--uisnapshot` (main and About), `--bench`, and a 12-second tray run that checks the log for
+  the event monitors, the overlay window and the shortcut.
+- First smoke test (0.2.1, GitHub `macos-15-intel`, no tablet): every check passed (pen snapshot, settings
+  and About pages at 900 × 909, event monitors "global ok, local ok", NSWindow handle found, shortcut
+  registered, no exceptions). `--bench`: 29.8 fps at 49% of one core, on a virtual Mac with software
+  rendering, so not a real measurement. The Apple Silicon runner was too busy to start (the job waited 15
+  minutes and was cancelled), so the arm64 app has been built and signed but never started. The workflow's
+  `runner` input picks the machine (`macos-latest` is Apple Silicon, `macos-15-intel` is Intel).
+- Settings and the log live in `~/Library/Application Support/Ghost Pen`, because writing inside the app
+  bundle would break its signature.
+- Open questions for testers: degrees per tilt unit and direction, whether hovering sends tilt and
+  proximity, whether macOS asks for Input Monitoring, how the pen keeps up with the cursor, Retina and
+  multiple displays, full-screen apps.

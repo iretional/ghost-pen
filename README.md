@@ -6,8 +6,10 @@ recordings, so viewers can see how the pen is held, not just where the cursor go
 
 https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
-> **Status: early preview (0.2.0).** It works well on the one tablet it was built with. I'm looking for
-> people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
+> **Status: early preview (0.2.1).** It works well on the one tablet it was built with, on Windows. I'm
+> looking for people to **test it on other tablets** and help **expand compatibility**. There is also a
+> **macOS alpha that has never been tested on a real Mac**. See [How you can help](#how-you-can-help).
+> What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 
@@ -18,6 +20,24 @@ included: no installer, no .NET to install. Put it in a folder you can write to 
 Windows SmartScreen may warn that the app is from an unknown publisher, because the exe isn't code-signed.
 Choose **More info → Run anyway**, or build it yourself from source (below).
 
+### macOS (alpha, untested)
+
+> ⚠️ **The Mac version has never been run with a tablet on a real Mac.** It was only built and started on
+> one of GitHub's Intel Mac test machines, without a tablet (the Apple Silicon build hasn't been started at
+> all). Tilt may be wrong or missing, the pen may lag, or the app may
+> not start at all. Try it only if you'd like to help test, and please
+> [report what happens](../../issues/new/choose), good or bad.
+
+1. From [Releases](../../releases), get `GhostPen-<version>-macos-arm64-alpha-untested.zip` for Apple Silicon
+   (M1 and later) or `...-macos-x64-alpha-untested.zip` for Intel Macs.
+2. Unzip it and move **Ghost Pen.app** to Applications.
+3. The app isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy &
+   Security**, scroll down to the message about Ghost Pen and choose **Open Anyway**. (Or in Terminal:
+   `xattr -dr com.apple.quarantine "/Applications/Ghost Pen.app"`.)
+
+Settings and the log are kept in `~/Library/Application Support/Ghost Pen`. The first pen events are written
+to the log with their raw values, which is exactly what's needed to fix the Mac version.
+
 ## Features
 
 - **Lightweight:** smooth 60 fps on about 4% of a single CPU core while the pen moves, and next to
@@ -27,14 +47,19 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
 - A pressure ring at the tip, a shadow, and a different look when you flip to the eraser
 - Click-through, always-on-top overlay: it never gets in the way of your drawing app
 - **Doesn't steal pen input.** It only *observes* the tablet's HID reports (Raw Input), so pressure keeps
-  working in Photoshop, Krita, Clip Studio, etc.
+  working in Photoshop, Krita, Clip Studio, etc. (On macOS it watches copies of the system's tablet events.)
+- **Show / hide shortcut:** `Ctrl+Shift+Alt+P` turns the pen off and on from any app. Change it on the
+  **Shortcuts** page (☰ menu).
 - Settings with a live preview: opacity, pen size, viewing angle, smoothness, how long to keep the pen after
   the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring and flipping
   left/right or front/back tilt
 - Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the ☰ menu or
   the tray menu.
-- **Advanced** (☰ menu): start with Windows (open the settings or just sit in the tray), update checks,
-  performance logging. **About** shows the version and links.
+- **Advanced** (☰ menu): what to do when you sign in (open the settings or just sit in the tray), a dark or
+  light tray icon (or follow the system), update checks, performance logging. **About** shows the version and
+  links.
+- **Report a problem** (☰ menu) opens a GitHub bug report with your tablet, version, OS and log already
+  filled in. You read it and submit it yourself; the app sends nothing.
 - **Update notice:** once a day it asks GitHub for the latest release's version number, and shows an
   **UPDATE** button next to the menu when there's a newer one. Nothing else is sent; turn it off in Advanced.
 
@@ -77,7 +102,8 @@ proportionally more. To measure your own machine, run `GhostPen.exe --bench` and
 | Other Wacom tablets | ❓ Untested. Should work if the driver sends the same report format; may need small fixes |
 | Non-Wacom tablets (Huion, XP-Pen, Xencelabs, …) | ❓ Untested. Uses the standard HID digitizer path, which may or may not report tilt |
 | Windows Ink / Surface pens | ❓ Untested |
-| macOS, Linux | ❌ Not yet. The settings window uses a cross-platform UI (Avalonia), but pen input and the overlay use Windows APIs, so this needs a real port, not just testing |
+| macOS 12 or later | ⚠️ Alpha, **never tested** with a tablet on a real Mac. Only started, without a tablet, on a GitHub Intel Mac test machine |
+| Linux | ❌ Not yet. Pen input and the overlay need Linux code |
 
 If you try it on anything not marked ✅, please [open a compatibility report](../../issues/new/choose),
 whether it works or not. Both are useful.
@@ -88,8 +114,11 @@ whether it works or not. Both are useful.
   it lists the pen devices the app found, what each one reports (pressure and tilt ranges), and whether pen
   reports arrived. It contains no personal data, just device IDs.
 - **Non-Wacom tablets:** if the pen shows but doesn't tilt, the log helps me see what your tablet reports.
-- **macOS / Linux port:** pen input and the overlay window need platform code. Issues labeled
-  `macOS support` and `Linux support` are open for discussion.
+- **Mac testers wanted:** if you have a Mac and a pen tablet, try the alpha and file a compatibility report
+  with your log, even if nothing works. Tell us whether the pen leans the right way and whether macOS asked
+  for any permission.
+- **Linux port:** pen input and the overlay window need platform code. Issues labeled `Linux support` are
+  open for discussion.
 - Issues labeled `good first issue` are small, well-scoped tasks.
 
 ## How it works
@@ -102,10 +131,13 @@ whether it works or not. Both are useful.
 - **Position:** the system cursor (`GetCursorPos`), so it always matches your tablet mapping.
 - **Drawing:** SkiaSharp, into a transparent, click-through, layered Win32 window.
 - **Settings window:** Avalonia 12.
+- **macOS (alpha):** pen data from the tablet fields of mouse and tablet events (`NSEvent` monitors, which
+  only observe), cursor from `NSEvent.mouseLocation`, and a transparent, click-through Avalonia window above
+  everything as the overlay.
 
 ## Build from source
 
-Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) on Windows. Open `GhostPen.sln` in Visual Studio
+Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) on Windows (or macOS). Open `GhostPen.sln` in Visual Studio
 or Rider, or use the command line:
 
 ```powershell
@@ -123,6 +155,10 @@ Smaller exe that needs the .NET 9 runtime installed:
 ```powershell
 dotnet publish GhostPen -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
 ```
+
+The Mac app is built on a Mac with `scripts/package-macos.sh osx-arm64 <version> out` (or `osx-x64`), which
+makes `Ghost Pen.app`, signs it ad hoc and zips it. Without a Mac, run the **macOS alpha build** workflow in
+GitHub Actions; it builds both and starts the app once without a tablet (`scripts/smoke-macos.sh`).
 
 Want to change something? [CONTRIBUTING.md](CONTRIBUTING.md) walks you through the code in a few minutes.
 Developer notes (why things are done the way they are, the Wacom report layout, measurements, known issues)

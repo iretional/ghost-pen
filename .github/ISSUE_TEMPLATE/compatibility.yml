@@ -39,5 +39,5 @@ body:
     id: log
     attributes:
       label: ghost-pen.log
-      description: The log file next to the app (About → OPEN LOG). Paste its contents here (it only has device IDs and ranges).
+      description: The log file (About → OPEN LOG; next to the app on Windows, in ~/Library/Application Support/Ghost Pen on macOS). Paste its contents here (it only has device IDs and ranges).
       render: text
