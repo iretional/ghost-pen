@@ -237,8 +237,9 @@ sealed class PenVisual : FrameworkElement
         if (active)
         {
             double k = Math.Clamp(cfg.Smoothing, 0.02, 1);
-            _tx += ((cfg.FlipTiltX ? -_s.TiltX : _s.TiltX) - _tx) * k;
-            _ty += ((cfg.FlipTiltY ? -_s.TiltY : _s.TiltY) - _ty) * k;
+            double rx = _s.TiltX - cfg.TiltOffsetX, ry = _s.TiltY - cfg.TiltOffsetY;
+            _tx += ((cfg.FlipTiltX ? -rx : rx) - _tx) * k;
+            _ty += ((cfg.FlipTiltY ? -ry : ry) - _ty) * k;
             _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
             _lift += ((_s.Tip ? 0 : _s.Hover * cfg.HoverLift) - _lift) * 0.4;
         }

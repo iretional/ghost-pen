@@ -8,6 +8,8 @@ namespace PenOverlay;
 /// <summary>Latest pen state, updated from raw HID digitizer reports.</summary>
 sealed class PenState
 {
+    public static readonly PenState Shared = new();
+
     public bool InRange;
     public bool Tip;
     public bool Eraser;
@@ -46,7 +48,7 @@ sealed unsafe class PenInput
     byte[] _buf = new byte[1024];
     readonly ushort[] _usages = new ushort[32];
 
-    public PenState State { get; } = new();
+    public PenState State { get; } = PenState.Shared;
 
     /// <summary>Set by the UI when it goes idle; the next in-range report calls <see cref="Wake"/> once.</summary>
     public volatile bool WakeRequested;

@@ -20,6 +20,8 @@ sealed class Settings
     public bool ShowPressureRing { get; set; } = true;
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
+    public double TiltOffsetX { get; set; }             // raw tilt the tablet reports when the pen is vertical
+    public double TiltOffsetY { get; set; }
 
     public static Settings Current { get; private set; } = new();
     public static event Action? Changed;
@@ -51,16 +53,29 @@ sealed class Settings
 sealed class SettingsWindow : Window
 {
     readonly StackPanel _panel = new() { Margin = new Thickness(18) };
+    TextBlock? _readout;
 
     public SettingsWindow()
     {
         Title = "Pen Overlay Settings";
-        Width = 400;
+        Width = 440;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Content = _panel;
         Build();
+
+        var readoutTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        readoutTimer.Tick += (_, _) =>
+        {
+            if (_readout == null || WindowState == WindowState.Minimized) return;
+            var p = PenState.Shared; var c = Settings.Current;
+            bool live = p.InRange && Environment.TickCount64 - p.LastReportTick < 500;
+            _readout.Text = live
+                ? $"Raw tilt  X {p.TiltX,4:F0}°  Y {p.TiltY,4:F0}°   (offset X {c.TiltOffsetX:F0}°  Y {c.TiltOffsetY:F0}°)"
+                : $"Raw tilt  (pen not in range)   (offset X {c.TiltOffsetX:F0}°  Y {c.TiltOffsetY:F0}°)";
+        };
+        readoutTimer.Start();
 
         // Save shortly after the last change, so nothing is lost if the process is killed.
         var saveTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
@@ -88,6 +103,35 @@ sealed class SettingsWindow : Window
         Check("Show pressure ring", s.ShowPressureRing, v => s.ShowPressureRing = v);
         Check("Flip tilt left/right", s.FlipTiltX, v => s.FlipTiltX = v);
         Check("Flip tilt forward/back", s.FlipTiltY, v => s.FlipTiltY = v);
+
+        // Live tilt readout + vertical calibration.
+        _readout = new TextBlock { Margin = new Thickness(0, 14, 0, 0), FontFamily = new FontFamily("Consolas") };
+        _panel.Children.Add(_readout);
+        var calib = new Button { Content = "Calibrate: hold pen vertical (3 s)", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 6, 0, 0) };
+        var clear = new Button { Content = "Clear calibration", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 6, 0, 0) };
+        calib.Click += (_, _) =>
+        {
+            int left = 3;
+            calib.IsEnabled = false;
+            calib.Content = $"Hold the pen vertical… {left}";
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            t.Tick += (_, _) =>
+            {
+                if (--left > 0) { calib.Content = $"Hold the pen vertical… {left}"; return; }
+                t.Stop();
+                var p = PenState.Shared;
+                bool ok = p.InRange && p.HasTilt && Environment.TickCount64 - p.LastReportTick < 500;
+                if (ok) { s.TiltOffsetX = p.TiltX; s.TiltOffsetY = p.TiltY; Settings.NotifyChanged(); }
+                calib.Content = ok ? "Calibrated. Run again: hold pen vertical (3 s)" : "Pen not detected. Try again (3 s)";
+                calib.IsEnabled = true;
+            };
+            t.Start();
+        };
+        clear.Click += (_, _) => { s.TiltOffsetX = s.TiltOffsetY = 0; Settings.NotifyChanged(); };
+        var calibRow = new StackPanel { Orientation = Orientation.Horizontal };
+        calibRow.Children.Add(calib);
+        calibRow.Children.Add(clear);
+        _panel.Children.Add(calibRow);
 
         var reset = new Button { Content = "Reset to defaults", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         reset.Click += (_, _) => { Settings.Reset(); Build(); Settings.Save(); };
