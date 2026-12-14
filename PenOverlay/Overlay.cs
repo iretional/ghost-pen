@@ -281,7 +281,6 @@ sealed unsafe class Overlay
         using (var thin = new Pen(Outline, (float)Math.Max(1, 0.6 * scale)))
         {
             pen.Transform(place); cap.Transform(place);
-            // Outline = stroke every cross-section, then fill over the inside half of the strokes.
             g.DrawPath(edge, pen);
             g.FillPath(bodyBrush, pen);
             if (towardCamera > 0.02) { g.FillPath(capBrush, cap); g.DrawPath(thin, cap); } // end face of the tail
@@ -428,16 +427,38 @@ static class PenShape
         double l = Math.Sqrt(ax * ax + ay * ay);
         double ux = l > 1e-6 ? ax / l : 0, uy = l > 1e-6 ? ay / l : -1;
         var path = new GraphicsPath(FillMode.Winding);
-        // Local frame: x across the pen, y along the projected axis.
-        var side = new PointF[2 * (Slices + 1)];
+        // Local frame: x across the pen, y along the projected axis. Slice i is an ellipse centred on
+        // (0, cy[i]) with radii (rx[i], ry[i]). Their union is symmetric and has one half-width per
+        // height, so trace that directly as a single polygon instead of drawing every ellipse:
+        // halfWidth(y) = max over slices of rx * sqrt(1 - ((y - cy) / ry)^2).
+        Span<float> cy = stackalloc float[Slices + 1], rx = stackalloc float[Slices + 1], ry = stackalloc float[Slices + 1];
+        float lo = 0, hi = (float)l;
         for (int i = 0; i <= Slices; i++)
         {
-            float y = (float)(l * i / Slices), r = (float)(_radius[i] * len), ry = (float)(r * k);
-            side[i] = new PointF(r, y);
-            side[side.Length - 1 - i] = new PointF(-r, y);
-            if (r > 0.25f && ry > 0.25f) path.AddEllipse(-r, y - ry, 2 * r, 2 * ry);
+            cy[i] = (float)(l * i / Slices); rx[i] = (float)(_radius[i] * len); ry[i] = (float)Math.Max(rx[i] * k, 0.05);
+            lo = Math.Min(lo, cy[i] - ry[i]); hi = Math.Max(hi, cy[i] + ry[i]);
         }
-        if (l > 0.5) path.AddPolygon(side);
+        const int Rows = 72;
+        var side = new PointF[2 * (Rows + 1)];
+        for (int j = 0; j <= Rows; j++)
+        {
+            // Cosine spacing: more rows near both ends, where the outline turns fastest.
+            float y = lo + (hi - lo) * (float)((1 - Math.Cos(Math.PI * j / Rows)) / 2), w = 0;
+            for (int i = 0; i <= Slices; i++)
+            {
+                float t = (y - cy[i]) / ry[i];
+                if (t > -1 && t < 1) w = Math.Max(w, rx[i] * MathF.Sqrt(1 - t * t));
+            }
+            // Between slices the thin ellipses of a side-on view leave dips; the straight profile fills them.
+            if (l > 0.5 && y >= 0 && y <= l)
+            {
+                float f = (float)(y / l * Slices); int i0 = Math.Min((int)f, Slices - 1);
+                w = Math.Max(w, rx[i0] + (rx[i0 + 1] - rx[i0]) * (f - i0));
+            }
+            side[j] = new PointF(w, y);
+            side[side.Length - 1 - j] = new PointF(-w, y);
+        }
+        path.AddPolygon(side);
         cap = new GraphicsPath();
         float cr = (float)(_radius[Slices] * len), cry = (float)Math.Max(cr * k, 0.01);
         cap.AddEllipse(-cr, (float)l - cry, 2 * cr, 2 * cry);
