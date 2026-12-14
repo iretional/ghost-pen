@@ -70,7 +70,7 @@ sealed unsafe class PenInput
     {
         var t = new System.Threading.Thread(() =>
         {
-            IntPtr hwnd = CreateWindowExW(0, "Static", "PenOverlayInput", 0, 0, 0, 0, 0, new IntPtr(-3) /*HWND_MESSAGE*/, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            IntPtr hwnd = CreateWindowExW(0, "Static", "Ghost Pen input", 0, 0, 0, 0, 0, new IntPtr(-3) /*HWND_MESSAGE*/, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             if (hwnd == IntPtr.Zero) { Log.Write($"CreateWindowEx failed: {Marshal.GetLastWin32Error()}"); return; }
             _proc = (h, msg, w, l) =>
             {
@@ -446,7 +446,7 @@ static unsafe class TabletInfo
 
 static class Log
 {
-    static readonly string PathName = System.IO.Path.Combine(AppContext.BaseDirectory, "pen-overlay.log");
+    static readonly string PathName = System.IO.Path.Combine(AppContext.BaseDirectory, "ghost-pen.log");
     static readonly object Gate = new();
     public static void Reset() { try { System.IO.File.WriteAllText(PathName, ""); } catch { } }
     public static void Write(string msg)

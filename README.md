@@ -13,7 +13,7 @@ recordings, so viewers can see how the pen is held, not just where the cursor go
 
 Get `GhostPen-<version>-win-x64.exe` from [Releases](../../releases). It's a single file with everything
 included: no installer, no .NET to install. Put it in a folder you can write to (it saves `settings.json` and
-`pen-overlay.log` next to itself) and run it.
+`ghost-pen.log` next to itself) and run it.
 
 Windows SmartScreen may warn that the app is from an unknown publisher, because the exe isn't code-signed.
 Choose **More info → Run anyway**, or build it yourself from source (below).
@@ -45,7 +45,7 @@ whether it works or not. Both are useful.
 
 ## How you can help
 
-- **Test it on your tablet** and file a compatibility report. Attach `pen-overlay.log` from the app folder:
+- **Test it on your tablet** and file a compatibility report. Attach `ghost-pen.log` from the app folder:
   it lists the pen devices the app found, what each one reports (pressure and tilt ranges), and whether pen
   reports arrived. It contains no personal data, just device IDs.
 - **Non-Wacom tablets:** if the pen shows but doesn't tilt, the log helps me see what your tablet reports.

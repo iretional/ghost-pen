@@ -20,6 +20,6 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: pen-overlay.log
+      label: ghost-pen.log
       description: The log file next to the exe.
       render: text

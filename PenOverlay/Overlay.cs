@@ -42,7 +42,7 @@ sealed unsafe class Overlay
         Settings.Changed += () => { _dirty = true; _wake.Set(); };
         _input.Wake = () => _wake.Set();
         _input.Start();
-        new Thread(Run) { IsBackground = true, Name = "PenOverlay render" }.Start();
+        new Thread(Run) { IsBackground = true, Name = "Ghost Pen render" }.Start();
     }
 
     void Run()
@@ -51,7 +51,7 @@ sealed unsafe class Overlay
         {
             _dpi = Math.Max(1, GetDpiForSystem() / 96.0);
             _hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                "Static", "PenOverlay", WS_POPUP, 0, 0, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                "Static", "Ghost Pen overlay", WS_POPUP, 0, 0, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) { Log.Write("Overlay window creation failed: " + Marshal.GetLastWin32Error()); return; }
             _memDc = CreateCompatibleDC(IntPtr.Zero);
             var clock = System.Diagnostics.Stopwatch.StartNew();

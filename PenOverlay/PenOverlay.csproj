@@ -9,9 +9,13 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Made from Assets/icon.png by running PenOverlay.exe with the export-icon flag (see docs/NOTES.md) -->
+    <AssemblyName>GhostPen</AssemblyName>
+    <RootNamespace>PenOverlay</RootNamespace>
     <Version>0.1.0</Version>
+    <AssemblyTitle>Ghost Pen</AssemblyTitle>
+    <Company>Ireh Choi</Company>
     <Product>Ghost Pen</Product>
+    <!-- Made from Assets/icon.png by running GhostPen.exe with the export-icon flag (see docs/NOTES.md) -->
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
