@@ -143,7 +143,7 @@ sealed unsafe class Overlay
         if (active) _lastActiveTick = now;
         // Near the edge of hover range the tablet drops in and out of proximity many times a
         // second; hold the pen through short dropouts and fade out slowly instead of blinking.
-        bool show = cfg.AlwaysShow || now - _lastActiveTick < Math.Max(cfg.HoldMs, 50);
+        bool show = cfg.AlwaysShow || now - _lastActiveTick < Math.Clamp(cfg.HoldMs, 50, 500);
         _alpha += ((show ? 1 : 0) - _alpha) * (show ? 0.4 : 0.08);
         if (_alpha < 0.005) _alpha = 0;
         if (active)
@@ -156,11 +156,13 @@ sealed unsafe class Overlay
             double rx = _s.TiltX, ry = _s.TiltY;
             if (cfg.FlipTiltX) rx = -rx;
             if (cfg.FlipTiltY) ry = -ry;
-            if (!_wasActive) { _tx = rx; _ty = ry; _dtx = _dty = 0; } // pen just arrived: no glide from the old pose
+            double smooth = Math.Clamp(cfg.Smoothness, 0, 1);
+            if (!_wasActive || smooth < 0.005) { _tx = rx; _ty = ry; _dtx = _dty = 0; } // pen just arrived, or smoothing off: raw tilt
             else
             {
-                double r = Math.Clamp(cfg.Smoothing, 0, 1);
-                double minCut = 0.4 + 2.6 * r, beta = 0.04 + 0.26 * r;   // Hz, Hz per deg/s
+                // Smoothness 1 = 0.4 Hz minimum cutoff (very smooth), approaching 0 = 30 Hz (practically raw).
+                double r = 1 - smooth;
+                double minCut = 0.4 * Math.Pow(75, r), beta = 0.04 + 0.26 * r;   // Hz, Hz per deg/s
                 _tx = OneEuro(_tx, rx, ref _dtx, dt, minCut, beta);
                 _ty = OneEuro(_ty, ry, ref _dty, dt, minCut, beta);
             }
@@ -318,7 +320,7 @@ sealed unsafe class Overlay
             _vy += ((p.Y - _lastY) / dt - _vy) * 0.4;
         }
         if (dt > 0.001) { _lastX = p.X; _lastY = p.Y; _lastMoveTs = now; }
-        double lead = Math.Clamp(Settings.Current.LeadMs, 0, 60) / 1000.0;
+        double lead = Math.Clamp(Settings.Current.PredictionMs, 0, 10) / 1000.0;
         p.X += (int)Math.Round(_vx * lead);
         p.Y += (int)Math.Round(_vy * lead);
     }

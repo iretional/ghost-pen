@@ -13,10 +13,10 @@ sealed class Settings
     public double Opacity { get; set; } = 0.93;          // 0..1
     public double Scale { get; set; } = 1.3;             // pen size multiplier
     public double CameraElevation { get; set; } = 80;    // degrees above the surface (90 = straight down)
-    public double Smoothing { get; set; } = 0.24;        // 0..1, higher = snappier
+    public double Smoothness { get; set; } = 0.8;        // 0..1, 1 = smoothest, 0 = raw tilt applied immediately
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
     public double HoldMs { get; set; } = 60;             // keep showing after proximity is lost
-    public double LeadMs { get; set; } = 0;              // extrapolate the cursor this far ahead
+    public double PredictionMs { get; set; } = 3;        // draw the pen where the cursor will be this far ahead (0..10)
     public bool AlwaysShow { get; set; }                 // keep the pen visible even with the pen away
     public bool ShowShadow { get; set; } = true;
     public bool ShowPressureRing { get; set; }
@@ -94,10 +94,10 @@ sealed class SettingsWindow : Window
         Slider("Opacity", 5, 100, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%");
         Slider("Pen size", 0.5, 4, s.Scale, v => s.Scale = v, v => $"{v:F1}x");
         Slider("View angle (90\u00B0 = straight down)", 20, 90, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}\u00B0");
-        Slider("Responsiveness (lower = smoother)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
+        Slider("Smoothness (higher = smoother, 0 = immediate)", 0, 1, s.Smoothness, v => s.Smoothness = v, v => $"{v:F2}");
         Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
-        Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
-        Slider("Cursor lead (raise if the pen trails the cursor)", 0, 40, s.LeadMs, v => s.LeadMs = v, v => $"{v:F0} ms");
+        Slider("Hold time after signal loss", 50, 500, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
+        Slider("Cursor prediction time (raise if the pen trails the cursor)", 0, 10, s.PredictionMs, v => s.PredictionMs = v, v => $"{v:F1} ms");
         Check("Always show pen (also while using the mouse)", s.AlwaysShow, v => s.AlwaysShow = v);
         Check("Show shadow", s.ShowShadow, v => s.ShowShadow = v);
         Check("Show pressure ring", s.ShowPressureRing, v => s.ShowPressureRing = v);
