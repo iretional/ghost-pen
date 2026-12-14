@@ -19,9 +19,9 @@ static class Program
     static void Main(string[] args)
     {
         Args = args;
-        Stats.On = Has("--bench") || Has("--stats");
         Log.Reset();
         Settings.Load();
+        Stats.On = Has("--bench") || Has("--stats") || Settings.Current.LogPerformance;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Unhandled: " + e.ExceptionObject);
 
         // --export-icon <file.ico>: write the exe icon from Assets/icon.png (used to make Assets/icon.ico).
@@ -76,7 +76,13 @@ sealed class App : Application
 
         var overlay = new Overlay(bench) { BenchDone = Quit };
         overlay.Start();
-        if (!bench) ShowSettings();
+        if (!bench)
+        {
+            // Keep the sign-in entry pointing at this exe, in case it was moved since the option was set.
+            if (Settings.Current.Startup != "none") StartupEntry.Apply(Settings.Current.Startup);
+            UpdateChecker.Start();
+            if (!Program.Has("--tray")) ShowSettings(); // --tray: started at sign-in with RUN IN TRAY
+        }
         base.OnFrameworkInitializationCompleted();
     }
 

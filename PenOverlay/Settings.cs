@@ -20,6 +20,11 @@ sealed class Settings
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
 
+    // Advanced page. RESET leaves these alone.
+    public string Startup { get; set; } = "none";     // none | settings | tray (HKCU Run entry)
+    public bool CheckUpdates { get; set; } = true;      // look for a new GitHub release at start and once a day
+    public bool LogPerformance { get; set; }            // write frame timing to the log once a second
+
     public static Settings Current { get; private set; } = new();
     public static event Action? Changed;
 
@@ -42,6 +47,11 @@ sealed class Settings
         catch (Exception e) { Log.Write("Settings save failed: " + e.Message); }
     }
 
-    public static void Reset() { Current = new Settings(); Changed?.Invoke(); }
+    public static void Reset()
+    {
+        var old = Current;
+        Current = new Settings { Startup = old.Startup, CheckUpdates = old.CheckUpdates, LogPerformance = old.LogPerformance };
+        Changed?.Invoke();
+    }
     public static void NotifyChanged() => Changed?.Invoke();
 }

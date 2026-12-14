@@ -6,7 +6,7 @@ recordings, so viewers can see how the pen is held, not just where the cursor go
 
 https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
-> **Status: early preview (0.1.0).** It works well on the one tablet it was built with. I'm looking for
+> **Status: early preview (0.2.0).** It works well on the one tablet it was built with. I'm looking for
 > people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
 
 ## Download
@@ -28,7 +28,12 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
 - Settings with a live preview: opacity, pen size, viewing angle, smoothness, how long to keep the pen after
   the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring and flipping
   left/right or front/back tilt
-- Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the tray menu.
+- Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the ☰ menu or
+  the tray menu.
+- **Advanced** (☰ menu): start with Windows (open the settings or just sit in the tray), update checks,
+  performance logging. **About** shows the version and links.
+- **Update notice:** once a day it asks GitHub for the latest release's version number, and shows an
+  **UPDATE** button next to the menu when there's a newer one. Nothing else is sent; turn it off in Advanced.
 
 ![Settings window](docs/images/settings.png)
 

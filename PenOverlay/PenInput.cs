@@ -446,7 +446,7 @@ static unsafe class TabletInfo
 
 static class Log
 {
-    static readonly string PathName = System.IO.Path.Combine(AppContext.BaseDirectory, "ghost-pen.log");
+    public static readonly string PathName = System.IO.Path.Combine(AppContext.BaseDirectory, "ghost-pen.log");
     static readonly object Gate = new();
     public static void Reset() { try { System.IO.File.WriteAllText(PathName, ""); } catch { } }
     public static void Write(string msg)

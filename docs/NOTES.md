@@ -199,3 +199,12 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - 처음엔 SVG를 받아 앱 안의 작은 SVG 파서로 그렸으나, 같은 날 PNG로 바꾸면서 파서와 icon.svg는 지웠다(커밋 0a63050에 있음).
 - 트레이·창 아이콘은 PNG를 밉맵 선형 보간으로 줄인다. 큰 비율로 줄일 때 계단이 생기지 않게 하려는 것.
 - exe 아이콘은 빌드 때 만들 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. PNG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
+
+## 메뉴, Advanced·About, 업데이트 확인 (0.2.0, 2026-12-14)
+
+- 피그마의 햄버거 메뉴(RESET, ADVANCED, ABOUT, QUIT)와 Advanced·About 페이지를 앱에 넣었다. 메뉴는 팝업 창이 아니라 설정 창 안의 맨 위 층(`_overlay`)에 그린다. 메뉴 밖을 누르면 닫히고, Esc는 메뉴 → 하위 페이지 → 창 숨기기 순서로 닫는다. 하위 페이지는 메인 페이지 높이를 유지한다(`_mainHeight`).
+- RESET은 메인 페이지 값만 기본값으로 돌린다. Advanced 값(Startup, CheckUpdates, LogPerformance)은 그대로 둔다.
+- 업데이트 확인(`UpdateChecker`): 켜져 있으면 시작 5초 뒤와 24시간마다 `api.github.com/repos/iretional/ghost-pen/releases/latest`의 `tag_name`만 읽어 exe 버전(csproj `<Version>`)과 비교한다. 새 버전이면 메인 헤더와 About에 `UPDATE x.y.z` 버튼이 나오고, 누르면 releases/latest가 브라우저로 열린다. 릴리스 태그는 `v0.2.0` 꼴로 붙일 것. 실패하면 조용히 넘어가고 로그만 남긴다.
+- 시작 프로그램(`StartupEntry`): HKCU\Software\Microsoft\Windows\CurrentVersion\Run의 "Ghost Pen" 값. OPEN SETTINGS는 exe 경로만, RUN IN TRAY는 `--tray`를 붙여 창 없이 시작한다. 앱이 켜질 때마다 현재 exe 경로로 다시 써서, exe를 옮겨도 따라간다. DO NOTHING은 값을 지운다. 실제 로그인 시작은 아직 확인 못 함.
+- About의 FONTS 문구는 피그마와 다르다. 앱이 글꼴을 포함하지 않아서 "설치돼 있으면 SUIT·JetBrains Mono, 아니면 Segoe UI·Consolas"로 적었다.
+- 확인용 환경 변수(`--uisnapshot`과 함께): `GHOSTPEN_PAGE=advanced|about|menu`, `GHOSTPEN_FAKE_VERSION=0.0.9`(옛 버전인 척해서 업데이트 버튼을 띄움).

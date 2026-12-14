@@ -56,6 +56,10 @@ static class Ui
     public static readonly (string, string?) Prediction = ("M3,2.5 L9.5,5.3 L6.7,6.4 L5.6,9.2 Z M9.5,10 L11.5,12 L9.5,14 M12.3,10 L14.3,12 L12.3,14", null);
     public static readonly (string, string?) Display = ("M1.5,8 C1.5,8 3.9,3.5 8,3.5 C12.1,3.5 14.5,8 14.5,8 C14.5,8 12.1,12.5 8,12.5 C3.9,12.5 1.5,8 1.5,8 Z M6,8 A2,2 0 1 0 10,8 A2,2 0 1 0 6,8 Z", null);
     public static readonly (string, string?) Preview = ("M10.5,2.5 L13.5,5.5 L6,13 L2.5,13.5 L3,10 Z M9,4 L12,7", null);
+    public static readonly (string, string?) Menu = ("M3,4.5 H13 M3,8 H13 M3,11.5 H13", null);
+    public static readonly (string, string?) Chevron = ("M6.5,4.5 L10,8 L6.5,11.5", null);
+    public static readonly (string, string?) Back = ("M13,8 H3.5 M7,4.5 L3.5,8 L7,11.5", null);
+    public static readonly (string, string?) External = ("M4,12 L12,4 M6,4 H12 V10", null); // drawn at 12 px
 
     public static Control Icon((string Stroke, string? Fill) icon, IBrush brush, double size = 16, double stroke = 1.5)
     {
@@ -78,7 +82,15 @@ static class Ui
         Padding = new Thickness(padding.Left, Math.Max(0, padding.Top - (top ? 1 : 0)), padding.Right, Math.Max(0, padding.Bottom - (bottom ? 1 : 0))),
     };
 
-    public static readonly Cursor Hand = new(StandardCursorType.Hand), IBeam = new(StandardCursorType.Ibeam), Help = new(StandardCursorType.Help);
+    public static readonly Cursor Hand = new(StandardCursorType.Hand), IBeam = new(StandardCursorType.Ibeam), Help = new(StandardCursorType.Help),
+        Arrow = new(StandardCursorType.Arrow);
+
+    /// <summary>Wrapped body text (Figma: SUIT Medium 12, no letter spacing).</summary>
+    public static TextBlock Para(string s, IBrush fg, double lineHeight = 19) => new()
+    {
+        Text = s, FontFamily = Sans, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = fg,
+        LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap,
+    };
 }
 
 /// <summary>
@@ -231,8 +243,16 @@ sealed class LineSlider : Control
 /// <summary>Settings window in the "Mono dark" style; every change is applied to the overlay immediately.</summary>
 sealed class SettingsWindow : Window
 {
-    const double LeftW = 360, Gap = 40, RightW = 438, PadX = 30, PadY = 24, CanvasH = 340, TipY = 250;
+    const double LeftW = 360, Gap = 40, RightW = 438, PadX = 30, PadY = 24, CanvasH = 340, TipY = 250, MenuW = 222;
     readonly Border _root;
+    readonly Panel _overlay; // holds the hamburger menu above the page; a click outside the menu closes it
+
+    enum Page { Main, Advanced, About }
+    Page _page = Page.Main;
+    double _mainHeight;
+    Border? _menuButton;
+    Control? _updateButton, _aboutUpdate;
+    TextBlock? _updateLabel, _aboutUpdateLabel, _aboutStatus, _checkStatus, _aboutTablet;
     readonly StackPanel _panel = new() { Margin = new Thickness(PadX, PadY, PadX, PadY) };
 
     // live status
@@ -262,7 +282,11 @@ sealed class SettingsWindow : Window
 
         var scroll = new ScrollViewer { Content = _panel, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         _root = new Border { Background = Ui.Bg, BorderBrush = Ui.Faint, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = scroll, ClipToBounds = true };
-        Content = _root;
+        _overlay = new Panel { IsVisible = false, Background = Brushes.Transparent, Cursor = Ui.Arrow };
+        _overlay.PointerPressed += (_, e) => { if (e.Source == _overlay) { CloseMenu(); e.Handled = true; } };
+        var layers = new Panel();
+        layers.Children.Add(_root); layers.Children.Add(_overlay);
+        Content = layers;
         Opened += (_, _) => { if (Screens.ScreenFromWindow(this) is { } sc) scroll.MaxHeight = sc.WorkingArea.Height / sc.Scaling - 40; };
 
         // Drag the window from any empty spot. Every interactive control sets its own Cursor, so a press
@@ -288,8 +312,17 @@ sealed class SettingsWindow : Window
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Settings.Save(); };
         Settings.Changed += () => Dispatcher.UIThread.Post(() => { saveTimer.Stop(); saveTimer.Start(); });
 
-        // Esc hides the window; the app keeps running (reopen from the tray icon).
-        KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { Settings.Save(); Hide(); e.Handled = true; } };
+        // Esc closes the menu, then leaves a sub-page, then hides the window (the app keeps running in the tray).
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.Handled) return;
+            e.Handled = true;
+            if (_overlay.IsVisible) CloseMenu();
+            else if (_page != Page.Main) ShowPage(Page.Main);
+            else { Settings.Save(); Hide(); }
+        };
+
+        UpdateChecker.Changed += () => Dispatcher.UIThread.Post(RefreshUpdate);
 
         Closing += (_, e) =>
         {
@@ -301,12 +334,44 @@ sealed class SettingsWindow : Window
         };
     }
 
+    void ShowPage(Page page)
+    {
+        if (_page == Page.Main) _mainHeight = _panel.Bounds.Height; // sub-pages keep the window this tall
+        _page = page;
+        Build();
+    }
+
     void Build()
     {
+        CloseMenu();
         _panel.Children.Clear();
         _previewKey = "";
-        var s = Settings.Current;
+        _live = _tiltX = _tiltY = _pressure = _contact = _hover = _eraser = _previewTilt = null;
+        _liveDot = null; _meterFill = null; _meter = null; _preview = null;
+        _menuButton = null; _updateButton = _aboutUpdate = null;
+        _updateLabel = _aboutUpdateLabel = _aboutStatus = _checkStatus = _aboutTablet = null;
+        _panel.MinHeight = _page == Page.Main ? 0 : _mainHeight;
 
+        if (_page == Page.Advanced) BuildAdvanced();
+        else if (_page == Page.About) BuildAbout();
+        else BuildMain();
+        RefreshUpdate();
+        UpdateLive();
+    }
+
+    (StackPanel Left, StackPanel Right) Body()
+    {
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LeftW},{Gap},{RightW}") };
+        var left = new StackPanel(); var right = new StackPanel();
+        Grid.SetColumn(right, 2);
+        body.Children.Add(left); body.Children.Add(right);
+        _panel.Children.Add(body);
+        return (left, right);
+    }
+
+    void BuildMain()
+    {
+        var s = Settings.Current;
         _panel.Children.Add(Header());
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LeftW},{Gap},{RightW}") };
@@ -345,8 +410,6 @@ sealed class SettingsWindow : Window
         Chip(chips, "FLIP L/R", s.FlipTiltX, v => s.FlipTiltX = v);
         Chip(chips, "FLIP F/B", s.FlipTiltY, v => s.FlipTiltY = v);
         AddSpaced(display, chips);
-
-        UpdateLive();
     }
 
     /// <summary>A settings group: 24 px above, 28 px below, optional hairline on top; children <paramref name="gap"/> apart.</summary>
@@ -365,18 +428,123 @@ sealed class SettingsWindow : Window
 
     // ---- header -----------------------------------------------------------------------------
 
-    Control Header()
+    /// <summary>Main page: title, [UPDATE x.y.z], menu, minimize, close. Sub-pages: back + page name instead.</summary>
+    Control Header(string? subPage = null)
     {
-        var d = new DockPanel { LastChildFill = true, Background = Brushes.Transparent };
+        var d = new DockPanel { LastChildFill = true, Background = Brushes.Transparent, Height = 34 };
 
         var close = WindowButton(("M5,5 L13,13 M13,5 L5,13", null), () => Close());
         var min = WindowButton(("M4.5,9 H13.5", null), () => WindowState = WindowState.Minimized);
-        var reset = SolidButton("RESET", () => { Settings.Reset(); Build(); Settings.Save(); });
-        DockPanel.SetDock(close, Dock.Right); DockPanel.SetDock(min, Dock.Right); DockPanel.SetDock(reset, Dock.Right);
+        DockPanel.SetDock(close, Dock.Right); DockPanel.SetDock(min, Dock.Right);
         min.Margin = new Thickness(24, 0, 10, 0);
-        d.Children.Add(close); d.Children.Add(min); d.Children.Add(reset);
-        d.Children.Add(Ui.Text("GHOST PEN", 16, Ui.Ink, FontWeight.Medium));
+        d.Children.Add(close); d.Children.Add(min);
+        if (subPage == null)
+        {
+            _menuButton = MenuButton();
+            _updateButton = UpdateButton(out _updateLabel);
+            _updateButton.Margin = new Thickness(0, 0, 10, 0);
+            DockPanel.SetDock(_menuButton, Dock.Right); DockPanel.SetDock(_updateButton, Dock.Right);
+            d.Children.Add(_menuButton); d.Children.Add(_updateButton);
+            d.Children.Add(Ui.Text("GHOST PEN", 16, Ui.Ink, FontWeight.Medium));
+        }
+        else
+        {
+            var back = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Background = Brushes.Transparent };
+            back.Children.Add(Ui.Icon(Ui.Back, Ui.Ink, 18, 1.35));
+            back.Children.Add(Ui.Text(subPage, 16, Ui.Ink, FontWeight.Medium));
+            var hit = new Border { Child = back, Cursor = Ui.Hand, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left };
+            d.Children.Add(Clickable(hit, () => ShowPage(Page.Main)));
+        }
         return Ui.Hairline(d, bottom: true, padding: new Thickness(0, 0, 0, 17)); // Figma: 16 + the line
+    }
+
+    Border MenuButton()
+    {
+        var b = new Border { Width = 34, Height = 34, BorderThickness = new Thickness(1), Cursor = Ui.Hand, VerticalAlignment = VerticalAlignment.Center };
+        Clickable(b, () => { if (_overlay.IsVisible) CloseMenu(); else OpenMenu(); });
+        PaintMenuButton(b, false);
+        return b;
+    }
+
+    static void PaintMenuButton(Border b, bool open)
+    {
+        b.Background = open ? Ui.Ink : Brushes.Transparent;
+        b.BorderBrush = open ? Ui.Ink : Ui.Line;
+        var icon = Ui.Icon(Ui.Menu, open ? Ui.Bg : Ui.Ink, 18, 1.35);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        b.Child = icon;
+    }
+
+    /// <summary>"● UPDATE 0.2.0 ↗" (Figma: Mono / Update button). Shown only when GitHub has a newer release.</summary>
+    static Control UpdateButton(out TextBlock label)
+    {
+        var dot = new Ellipse { Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center };
+        var text = Ui.Text("UPDATE", 12, Ui.Ink, FontWeight.SemiBold);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var b = new Border
+        {
+            Height = 34, Padding = new Thickness(12, 0, 12, 0), BorderThickness = new Thickness(1), Cursor = Ui.Hand,
+            Child = row, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false,
+        };
+        void Paint(bool hover)
+        {
+            var fg = hover ? Ui.Bg : Ui.Ink;
+            b.Background = hover ? Ui.Ink : Brushes.Transparent; b.BorderBrush = hover ? Ui.Ink : Ui.Line;
+            dot.Fill = fg; text.Foreground = fg;
+            row.Children.Clear(); row.Children.Add(dot); row.Children.Add(text); row.Children.Add(Ui.Icon(Ui.External, fg, 12, 1.8));
+        }
+        Paint(false);
+        b.PointerEntered += (_, _) => Paint(true);
+        b.PointerExited += (_, _) => Paint(false);
+        Clickable(b, () => Shell.Open(UpdateChecker.ReleasesUrl));
+        label = text;
+        return b;
+    }
+
+    // ---- menu ---------------------------------------------------------------------------------
+
+    void OpenMenu()
+    {
+        if (_menuButton == null) return;
+        var corner = _menuButton.TranslatePoint(new Point(_menuButton.Bounds.Width, _menuButton.Bounds.Height), _root) ?? default;
+        var items = new StackPanel();
+        items.Children.Add(MenuItem("RESET", "DEFAULTS", false, () => { Settings.Reset(); Build(); Settings.Save(); }));
+        items.Children.Add(MenuItem("ADVANCED", null, true, () => ShowPage(Page.Advanced)));
+        items.Children.Add(MenuItem("ABOUT", null, true, () => ShowPage(Page.About)));
+        items.Children.Add(new Border { Height = 1, Background = Ui.Line, Margin = new Thickness(0, 6, 0, 6) });
+        items.Children.Add(MenuItem("QUIT", "CLOSES THE APP", false, () => (Application.Current as App)?.Quit()));
+        var menu = new Border
+        {
+            Width = MenuW, Background = Ui.Bg, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), Padding = new Thickness(6),
+            BoxShadow = BoxShadows.Parse("0 12 32 0 #99000000"), Child = items,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(corner.X - MenuW, corner.Y + 8, 0, 0),
+        };
+        _overlay.Children.Clear();
+        _overlay.Children.Add(menu);
+        _overlay.IsVisible = true;
+        PaintMenuButton(_menuButton, true);
+    }
+
+    void CloseMenu()
+    {
+        if (!_overlay.IsVisible) return;
+        _overlay.IsVisible = false;
+        _overlay.Children.Clear();
+        if (_menuButton != null) PaintMenuButton(_menuButton, false);
+    }
+
+    /// <summary>Figma: Mono / Menu item. 36 tall, hint text or a chevron on the right, grey on hover.</summary>
+    Control MenuItem(string label, string? hint, bool opensPage, Action click)
+    {
+        var d = new DockPanel();
+        if (opensPage) { var c = Ui.Icon(Ui.Chevron, Ui.Muted, 16, 1.35); DockPanel.SetDock(c, Dock.Right); d.Children.Add(c); }
+        else if (hint != null) { var h = Ui.Caption(hint); DockPanel.SetDock(h, Dock.Right); d.Children.Add(h); }
+        d.Children.Add(Ui.Label(label));
+        var b = new Border { Height = 36, Padding = new Thickness(12, 0, 10, 0), Background = Brushes.Transparent, Cursor = Ui.Hand, Child = d };
+        b.PointerEntered += (_, _) => b.Background = Ui.Faint;
+        b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
+        return Clickable(b, () => { CloseMenu(); click(); });
     }
 
     static Control Clickable(Border b, Action click)
@@ -462,19 +630,162 @@ sealed class SettingsWindow : Window
         AddSpaced(group, item);
     }
 
-    static void Chip(WrapPanel parent, string label, bool on, Action<bool> set)
+    /// <summary>Figma: Mono / Toggle chip. Returns the box and a painter for the on/off look.</summary>
+    static (Border Box, Action<bool> Paint) ChipBox(string label)
     {
         var text = Ui.Label(label);
         var b = new Border { Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 0, 10, 10), Cursor = Ui.Hand, Child = text, BorderThickness = new Thickness(1) };
-        void Paint()
+        void Paint(bool on)
         {
             b.Background = on ? Ui.Ink : Brushes.Transparent;
             b.BorderBrush = on ? Ui.Ink : Ui.Line;
             text.Foreground = on ? Ui.Bg : Ui.Ink; text.FontWeight = on ? FontWeight.SemiBold : FontWeight.Medium;
         }
-        Paint();
-        Clickable(b, () => { on = !on; Paint(); set(on); Settings.NotifyChanged(); });
+        return (b, Paint);
+    }
+
+    static WrapPanel Chips() => new() { Margin = new Thickness(0, 0, -10, -10) };
+
+    static void Chip(WrapPanel parent, string label, bool on, Action<bool> set)
+    {
+        var (b, paint) = ChipBox(label);
+        paint(on);
+        Clickable(b, () => { on = !on; paint(on); set(on); Settings.NotifyChanged(); });
         parent.Children.Add(b);
+    }
+
+    /// <summary>Chips where exactly one is on.</summary>
+    static void Choice(WrapPanel parent, (string Label, string Value)[] options, string current, Action<string> set)
+    {
+        var painters = new System.Collections.Generic.List<(string Value, Action<bool> Paint)>();
+        foreach (var (label, value) in options)
+        {
+            var (b, paint) = ChipBox(label);
+            painters.Add((value, paint));
+            Clickable(b, () => { foreach (var p in painters) p.Paint(p.Value == value); set(value); Settings.NotifyChanged(); });
+            parent.Children.Add(b);
+        }
+        foreach (var p in painters) p.Paint(p.Value == current);
+    }
+
+    /// <summary>An outlined chip that does something instead of toggling (OPEN LOG, CHECK NOW, ...).</summary>
+    static void ActionChip(WrapPanel parent, string label, Action click)
+    {
+        var (b, paint) = ChipBox(label);
+        paint(false);
+        b.PointerEntered += (_, _) => b.BorderBrush = Ui.Ink;
+        b.PointerExited += (_, _) => b.BorderBrush = Ui.Line;
+        Clickable(b, click);
+        parent.Children.Add(b);
+    }
+
+    // ---- advanced and about -------------------------------------------------------------------
+
+    /// <summary>Left column of a sub-page: big title and a paragraph, 14 px apart (Figma: "Left").</summary>
+    static StackPanel PageIntro(StackPanel left, string title, string text)
+    {
+        var col = new StackPanel { Tag = 14.0, Margin = new Thickness(0, 24, 0, 0) };
+        var t = Ui.Text(title, 28, Ui.Ink, FontWeight.SemiBold); t.LetterSpacing = 0; t.LineHeight = 35;
+        col.Children.Add(t);
+        AddSpaced(col, Ui.Para(text, Ui.Muted));
+        left.Children.Add(col);
+        return col;
+    }
+
+    static StackPanel TextSection(StackPanel right, string label, string? caption, bool top)
+    {
+        var sec = Section(right, 14, top);
+        AddSpaced(sec, Ui.Label(label));
+        if (caption != null) AddSpaced(sec, Ui.Para(caption, Ui.Muted, 18));
+        return sec;
+    }
+
+    void BuildAdvanced()
+    {
+        var s = Settings.Current;
+        _panel.Children.Add(Header("ADVANCED"));
+        var (left, right) = Body();
+        PageIntro(left, "Advanced", "Settings most people never need. Changes apply right away and are kept in settings.json next to the app.");
+
+        var startup = TextSection(right, "STARTUP", "What Ghost Pen does when you sign in to Windows. Pick one.", top: false);
+        var startChips = Chips();
+        Choice(startChips, new[] { ("DO NOTHING", "none"), ("OPEN SETTINGS", "settings"), ("RUN IN TRAY", "tray") }, s.Startup,
+            v => { s.Startup = v; StartupEntry.Apply(v); });
+        AddSpaced(startup, startChips);
+
+        var updates = TextSection(right, "UPDATES", "Looks for a new release on GitHub when Ghost Pen starts and once a day. It only reads the latest version number; nothing about you is sent.", top: true);
+        var updChips = Chips();
+        Chip(updChips, "CHECK FOR UPDATES", s.CheckUpdates, v => { s.CheckUpdates = v; if (v) _ = UpdateChecker.CheckAsync(); });
+        ActionChip(updChips, "CHECK NOW", () => _ = UpdateChecker.CheckAsync());
+        AddSpaced(updates, updChips);
+        _checkStatus = Ui.Para("", Ui.Muted, 18);
+        AddSpaced(updates, _checkStatus);
+
+        var diag = TextSection(right, "DIAGNOSTICS", "Writes frame timing and pen report rates to the log once a second.", top: true);
+        var diagChips = Chips();
+        Chip(diagChips, "LOG PERFORMANCE", s.LogPerformance, v => { s.LogPerformance = v; Stats.On = v; });
+        ActionChip(diagChips, "OPEN LOG", () => Shell.Open(Log.PathName));
+        ActionChip(diagChips, "OPEN SETTINGS FOLDER", () => Shell.Open(AppContext.BaseDirectory));
+        AddSpaced(diag, diagChips);
+    }
+
+    void BuildAbout()
+    {
+        _panel.Children.Add(Header("ABOUT"));
+        var (left, right) = Body();
+        var intro = new StackPanel { Tag = 14.0, Margin = new Thickness(0, 24, 0, 0) };
+        var title = Ui.Text("Ghost Pen", 28, Ui.Ink, FontWeight.SemiBold); title.LetterSpacing = 0; title.LineHeight = 35;
+        intro.Children.Add(title);
+        AddSpaced(intro, Ui.Caption("VERSION " + UpdateChecker.CurrentText));
+        _aboutStatus = Ui.Para("", Ui.Muted);
+        AddSpaced(intro, _aboutStatus);
+        _aboutUpdate = UpdateButton(out _aboutUpdateLabel);
+        AddSpaced(intro, _aboutUpdate);
+        AddSpaced(intro, Ui.Para("Shows a virtual pen at the cursor that follows your pen’s tilt and pressure, for pen tablets without a screen.", Ui.Muted));
+        left.Children.Add(intro);
+
+        var pc = Section(right, 0, top: false);
+        var head = Ui.Text("THIS COMPUTER", 12, Ui.Ink, FontWeight.Bold); head.Margin = new Thickness(0, 0, 0, 2);
+        pc.Children.Add(head);
+        _aboutTablet = StatusRow(pc, "TABLET");
+        StatusRow(pc, "PEN INPUT").Text = "RAW INPUT (HID)";
+        var display = StatusRow(pc, "DISPLAY");
+        if (Screens.Primary is { } scr) display.Text = $"{scr.Bounds.Width} × {scr.Bounds.Height} @ {scr.Scaling * 100:F0}%";
+        StatusRow(pc, "RUNTIME").Text = $".NET {Environment.Version.Major}";
+
+        var links = TextSection(right, "LINKS", null, top: true);
+        var linkChips = Chips();
+        ActionChip(linkChips, "GITHUB", () => Shell.Open(UpdateChecker.RepoUrl));
+        ActionChip(linkChips, "OPEN LOG", () => Shell.Open(Log.PathName));
+        ActionChip(linkChips, "REPORT A PROBLEM", () => Shell.Open(UpdateChecker.IssuesUrl));
+        AddSpaced(links, linkChips);
+
+        TextSection(right, "FONTS", "SUIT and JetBrains Mono (both SIL OFL 1.1) when installed; otherwise Segoe UI and Consolas.", top: true);
+    }
+
+    /// <summary>Puts the update state into whatever page is showing.</summary>
+    void RefreshUpdate()
+    {
+        bool avail = UpdateChecker.UpdateAvailable;
+        string label = "UPDATE " + UpdateChecker.LatestText;
+        if (_updateButton != null) { _updateButton.IsVisible = avail; _updateLabel!.Text = label; }
+        if (_aboutUpdate != null) { _aboutUpdate.IsVisible = avail; _aboutUpdateLabel!.Text = label; }
+        if (_aboutStatus != null)
+            _aboutStatus.Text = avail ? $"Version {UpdateChecker.LatestText} is out. The button opens the download page."
+                : UpdateChecker.LastChecked != null ? "You have the latest version."
+                : UpdateChecker.Checking ? "Checking for updates…"
+                : UpdateChecker.Failed ? "Couldn't reach GitHub to check for updates."
+                : !Settings.Current.CheckUpdates ? "Update checks are off (Advanced)."
+                : "Checking for updates…";
+        if (_checkStatus != null)
+        {
+            string t = UpdateChecker.Checking ? "Checking…"
+                : UpdateChecker.Failed ? "Couldn't reach GitHub. Try again later."
+                : avail ? $"Version {UpdateChecker.LatestText} is available. Use the UPDATE button at the top of the main page."
+                : UpdateChecker.LastChecked is DateTime at ? $"You have the latest version. Checked at {at:HH:mm}."
+                : "";
+            _checkStatus.Text = t; _checkStatus.IsVisible = t != "";
+        }
     }
 
     // ---- preview ------------------------------------------------------------------------------
@@ -567,9 +878,19 @@ sealed class SettingsWindow : Window
 
     void UpdateLive()
     {
-        if (_tiltX == null) return;
         var p = PenState.Shared;
         var cfg = Settings.Current;
+        if (_tiltX == null)
+        {
+            if (_aboutTablet == null) return;
+            if (Environment.TickCount64 >= _nextDeviceCheck)
+            {
+                _nextDeviceCheck = Environment.TickCount64 + 2000;
+                try { _deviceName = TabletInfo.Find(p); } catch { _deviceName = null; }
+            }
+            _aboutTablet.Text = (_deviceName ?? "Not found").ToUpperInvariant();
+            return;
+        }
         // Same rule as the overlay: the pen counts as gone once reports stop for the hold time.
         bool live = p.InRange && Environment.TickCount64 - p.LastReportTick < Math.Clamp(cfg.HoldMs, 50, 500);
         // Tablet name on the right of the header; looked up every 2 s (cheap, names are cached).
@@ -600,7 +921,8 @@ sealed class SettingsWindow : Window
     /// <summary>
     /// Shows the window in the top-right corner for about 1.5 s (so live timers run), saves it as a PNG, then
     /// calls <paramref name="done"/>. Diagnostics: GHOSTPEN_FAKEPEN=1 (a pen hovering with changing tilt),
-    /// GHOSTPEN_RESET=1 (the same rebuild RESET does).
+    /// GHOSTPEN_RESET=1 (the same rebuild RESET does), GHOSTPEN_PAGE=advanced|about|menu (what to show),
+    /// GHOSTPEN_FAKE_VERSION=0.0.1 (check GitHub as if this were an old version, to show the update button).
     /// </summary>
     public static void Snapshot(string file, Action done)
     {
@@ -622,11 +944,20 @@ sealed class SettingsWindow : Window
             if (w.Screens.ScreenFromWindow(w) is { } sc)
                 w.Position = new PixelPoint(sc.WorkingArea.Right - (int)(w.Width * sc.Scaling) - 10, sc.WorkingArea.Y + 10);
             if (Environment.GetEnvironmentVariable("GHOSTPEN_RESET") == "1") w.Build();
+            string page = Environment.GetEnvironmentVariable("GHOSTPEN_PAGE") ?? "";
+            bool slow = Environment.GetEnvironmentVariable("GHOSTPEN_FAKE_VERSION") != null;
+            if (slow) _ = UpdateChecker.CheckAsync();
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (page == "advanced") w.ShowPage(Page.Advanced);
+                else if (page == "about") w.ShowPage(Page.About);
+                else if (page == "menu") w.OpenMenu();
+            }, TimeSpan.FromMilliseconds(300));
             DispatcherTimer.RunOnce(() =>
             {
                 try
                 {
-                    var root = w._root;
+                    var root = (Control)w.Content!; // page and menu layer
                     double k = w.RenderScaling;
                     var size = new PixelSize((int)Math.Ceiling(root.Bounds.Width * k), (int)Math.Ceiling(root.Bounds.Height * k));
                     using var bmp = new RenderTargetBitmap(size, new Vector(96 * k, 96 * k));
@@ -640,7 +971,7 @@ sealed class SettingsWindow : Window
                 fake?.Stop();
                 w.Hide();
                 done();
-            }, TimeSpan.FromMilliseconds(1500));
+            }, TimeSpan.FromMilliseconds(slow ? 4000 : 1500));
         };
         w.Show();
     }
