@@ -295,7 +295,9 @@ sealed class SettingsWindow : Window
         {
             Settings.Save();
             if (e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) return;
-            e.Cancel = true; WindowState = WindowState.Minimized; // closing just minimizes to the taskbar
+            // X (or Alt+F4) sends the window to the tray like Esc: gone from the taskbar, the pen keeps
+            // running. Quit is in the tray menu.
+            e.Cancel = true; Hide();
         };
     }
 

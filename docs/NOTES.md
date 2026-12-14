@@ -146,7 +146,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 세운 펜이 기울어져 보인다는 보고가 있었다. 원인은 두 가지가 가능하다. (1) 시점 각도가 90° 미만이면 수직인 펜도 화면 위쪽으로 뻗은 막대로 그려진다(의도된 동작, View angle 90°면 점으로 보임). (2) 타블렛이 수직에서 0이 아닌 기울기를 보고한다(설정 창의 Raw tilt 표시로 확인하고 Calibrate로 보정). 어느 쪽이었는지는 확인되지 않았다.
 
-설정 창을 닫으면 종료되지 않고 작업 표시줄로 최소화된다. 종료는 설정 창의 Quit app 버튼 또는 트레이 아이콘 우클릭 → Quit.
+설정 창을 닫으면(X, Alt+F4, Esc) 종료되지 않고 트레이로 숨는다(작업 표시줄에서도 사라짐, 2026-12-14부터. 그전엔 X가 최소화였다). 종료는 트레이 아이콘 우클릭 → Quit.
 
 ## 8. 코드 구성
 
@@ -186,7 +186,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - 슬라이더: 1px 선과 12px 손잡이, 오른쪽에 숫자 칸(86px), 선 아래에 최솟값·최댓값. 숫자 칸은 더블클릭해야 테두리가 생기며 입력된다. Enter·칸 밖 클릭은 적용, Esc는 취소, ↑↓는 한 단계(Shift는 10단계). 범위 밖 값은 최솟값·최댓값으로 맞추고 0.7초 동안 빨간 테두리를 보인다.
 - PREVIEW: 오버레이와 같은 그리기 함수(`PenPainter.Paint`, `WriteableBitmap` 메모리에 Skia로 직접 그림)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
 - PEN STATUS 오른쪽: 연결된 타블렛 이름(HID 제품 문자열, `TabletInfo.Find`). 마지막으로 펜 리포트를 보낸 장치 → 와콤 디지타이저 → 아무 펜 디지타이저 순으로 찾고, 없으면 NO CONNECTION. 2초마다 다시 찾는다. 이 PC에서는 "Wacom Intuos Pro M"으로 읽혔다.
-- 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit.
+- 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)와 Esc는 트레이로 숨기기, ─는 최소화, 앱 종료는 트레이 메뉴 Quit.
 - `--uisnapshot <png>`: 설정 창을 화면 오른쪽 위에 약 1.5초 띄워 실시간 갱신을 돌린 뒤 PNG로 저장하고 끝낸다. 진단용 환경 변수: `GHOSTPEN_FAKEPEN=1`(가짜 펜이 기울기를 바꾸며 떠 있음), `GHOSTPEN_RESET=1`(RESET과 같은 재구성), `GHOSTPEN_WITHOVERLAY=1`(오버레이도 실행), `GHOSTPEN_DEBUG=1`(미리보기 렌더를 로그에 남김).
 - 겪은 문제(WPF 시절, Avalonia에서도 같은 방식으로 막아 둠): RESET 뒤 미리보기가 사라졌다(새로 만든 Image에 비트맵을 다시 연결하지 않았음). 창 끌기가 안 됐다(ScrollViewer가 마우스 누름을 먹음). 그래서 창 끌기는 터널링 단계의 PointerPressed에서 처리하고, Cursor가 지정된 컨트롤(모든 조작 요소)은 건너뛴 뒤 `BeginMoveDrag`.
 - Avalonia 쪽 유의점: 클래스 이름 `Theme`은 `StyledElement.Theme` 속성과 부딪혀서 `Ui`로 했다. Fluent 테마의 TextBox는 호버·포커스 때 배경과 테두리를 그리므로 `TextControl*` 리소스를 투명으로 덮어썼다. Avalonia API는 기억 말고 설치된 12.2.1 패키지의 XML 문서로 확인할 것(11과 다름: 예를 들어 `SystemDecorations`는 없어지고 `WindowDecorations`가 됐고, `FocusManager.ClearFocus`가 없다).
