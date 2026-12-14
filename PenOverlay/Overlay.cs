@@ -264,6 +264,26 @@ sealed unsafe class Overlay
         g.SetClip(box);
         _drawn = box;
 
+        Paint(g, c, c, _tx, _ty, _pressure, _lift, _s.Eraser, cfg, scale, len, _dpi);
+        g.Flush();
+    }
+
+    /// <summary>
+    /// Draws the pen with its tip at (cx, cy): shadow, body, end face and pressure ring. Shared by the
+    /// overlay and the settings window's preview.
+    /// </summary>
+    public static void Paint(Graphics g, float cx, float cy, double tiltX, double tiltY, double pressure, double lift, bool eraser,
+        Settings cfg, double scale, double len, double dpi)
+    {
+        double ax = Math.Tan(Math.Clamp(tiltX, -80, 80) * Math.PI / 180);
+        double ay = Math.Tan(Math.Clamp(tiltY, -80, 80) * Math.PI / 180);
+        double n = Math.Sqrt(ax * ax + ay * ay + 1);
+        double dx = ax / n, dy = ay / n, dz = 1 / n;
+        double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
+        double axX = dx * len, axY = (dy * Math.Sin(el) - dz * Math.Cos(el)) * len;
+        double grX = dx * len;
+        var penTip = new PointF(cx, cy - (float)lift);
+        float off = (float)(3 * scale);
         // Fake 3D: the silhouette is the profile of a solid of revolution. Seen at an angle, each
         // circular cross-section becomes an ellipse, so an upright pen looks like a short, full-bodied
         // pen with its end face showing, not like a squashed picture.
@@ -272,7 +292,7 @@ sealed unsafe class Overlay
         {
             // Shadow: the same solid lit from straight above, lying on the surface, then seen from the camera.
             using var shadow = PenShape.Solid(grX, dy * len, len, dz, out _);
-            using var sm = new Matrix(1, 0, 0, (float)Math.Sin(el), c + off, c + off);
+            using var sm = new Matrix(1, 0, 0, (float)Math.Sin(el), cx + off, cy + off);
             shadow.Transform(sm);
             using var sb = new SolidBrush(Shadow);
             g.FillPath(sb, shadow);
@@ -280,8 +300,8 @@ sealed unsafe class Overlay
         using (var pen = PenShape.Solid(axX, axY, len, Math.Abs(towardCamera), out GraphicsPath cap))
         using (cap)
         using (var place = new Matrix(1, 0, 0, 1, penTip.X, penTip.Y))
-        using (var bodyBrush = new SolidBrush(_s.Eraser ? BodyEraser : Body))
-        using (var capBrush = new SolidBrush(_s.Eraser ? CapEraser : Cap))
+        using (var bodyBrush = new SolidBrush(eraser ? BodyEraser : Body))
+        using (var capBrush = new SolidBrush(eraser ? CapEraser : Cap))
         using (var edge = new Pen(Outline, (float)Math.Max(3, 2.4 * scale)) { LineJoin = LineJoin.Round })
         using (var thin = new Pen(Outline, (float)Math.Max(1, 0.6 * scale)))
         {
@@ -293,15 +313,14 @@ sealed unsafe class Overlay
 
         // Contact / pressure indicator.
         using var accentBrush = new SolidBrush(Accent);
-        if (cfg.ShowPressureRing && _pressure > 0.005)
+        if (cfg.ShowPressureRing && pressure > 0.005)
         {
-            float r = (float)((4 + _pressure * 18) * scale), ry = (float)(r * Math.Sin(el));
+            float r = (float)((4 + pressure * 18) * scale), ry = (float)(r * Math.Sin(el));
             using var ring = new Pen(Accent, 2);
-            g.DrawEllipse(ring, c - r, c - ry, 2 * r, 2 * ry);
+            g.DrawEllipse(ring, cx - r, cy - ry, 2 * r, 2 * ry);
         }
-        float d = (float)(2 * _dpi);
-        g.FillEllipse(accentBrush, c - d, c - d, 2 * d, 2 * d);
-        g.Flush();
+        float d = (float)(2 * dpi);
+        g.FillEllipse(accentBrush, cx - d, cy - d, 2 * d, 2 * d);
     }
 
     // ---- cursor lead -------------------------------------------------------------------------

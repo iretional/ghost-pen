@@ -1,4 +1,4 @@
-﻿# 개발 노트: 유의사항과 가이드라인
+# 개발 노트: 유의사항과 가이드라인
 
 이 문서는 pen-overlay를 만들면서 알게 된 사실, 내린 결정과 그 이유, 아직 확인하지 못한 것을 모아 둔 것이다. 코드를 고치기 전에 먼저 읽을 것.
 
@@ -152,9 +152,10 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 | 파일 | 역할 |
 |---|---|
-| `PenOverlay/PenInput.cs` | 입력 스레드, Raw Input 등록, 표준 HID·와콤 벤더 리포트 해석, 로그 |
+| `PenOverlay/PenInput.cs` | 입력 스레드, Raw Input 등록, 표준 HID·와콤 벤더 리포트 해석, 타블렛 이름(`TabletInfo`), 로그 |
 | `PenOverlay/Overlay.cs` | 진입점, 트레이, 오버레이(`Overlay`: 그리기 스레드, 필터, 펜 그리기), `--bench`, `--stats` |
-| `PenOverlay/Settings.cs` | 설정 저장·불러오기, 설정 창 |
+| `PenOverlay/Settings.cs` | 설정 저장·불러오기 |
+| `PenOverlay/SettingsWindow.cs` | 설정 창(Figma 디자인), 미리보기, 숫자 입력 칸 |
 
 `PenState`는 입력 스레드가 쓰고 UI 스레드가 읽는다. 잠금 없이 개별 필드를 읽으므로, 여러 필드가 한 시점의 값이어야 하는 로직을 추가할 때는 주의할 것.
 
@@ -175,8 +176,14 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 ## 설정 창 (2026-12-14)
 
-- Figma "Settings window / Mono dark" 디자인을 시험 적용했다(SettingsWindow.cs). 테두리 없는 투명 WPF 창, 슬라이더는 직접 그린 PillSlider, 아이콘은 Figma 아이콘과 같은 16px 패스.
-- 글자 크기: 기본 12(라벨·칩·툴팁·상태 라벨), 13(제목·버튼·숫자 값). 2026-12-14에 14/15에서 줄였다.`n- 글꼴: SUIT(설치돼 있어야 함, 없으면 Segoe UI), 숫자는 JetBrains Mono(없으면 Consolas). 아직 앱에 포함하지 않았다.
-- 창 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit. 머리글을 끌어 창을 옮긴다.
+- Figma "Settings window / Mono dark"(파일 i7x7t0GamKusqDQpoBHb2q, 노드 3:115) 디자인을 따른다(`SettingsWindow.cs`). 사용자는 Figma를 먼저 고치고, 앱 반영은 요청할 때만 한다.
+- 창: 폭 900, 여백 위아래 24·좌우 30, 모서리 8, 테두리 없는 투명 WPF 창. 왼쪽 칸 360(PREVIEW, PEN STATUS), 간격 40, 오른쪽 칸 438(슬라이더, DISPLAY). 구역 사이는 1px 가로선.
+- 색: 배경 #141414, 글자 #F4F4F4, 선 #333333, 흐린 글자 #7A7A7A(최솟값·최댓값, ⓘ 아이콘만), 창 테두리 #262626, 오류 #E8544A.
+- 글자: SUIT 12(라벨), 13(버튼·상태 값), 16(창 제목). 숫자는 JetBrains Mono 13, 범위는 11. 글꼴은 앱에 포함하지 않았다(없으면 Segoe UI, Consolas). Figma의 자간 +4%는 WPF에 해당 기능이 없어 빠져 있다.
+- 슬라이더: 1px 선과 12px 손잡이, 오른쪽에 숫자 칸(86px), 선 아래에 최솟값·최댓값. 숫자 칸은 더블클릭해야 테두리가 생기며 입력된다. Enter·칸 밖 클릭은 적용, Esc는 취소, ↑↓는 한 단계(Shift는 10단계). 범위 밖 값은 최솟값·최댓값으로 맞추고 0.7초 동안 빨간 테두리를 보인다.
+- PREVIEW: 오버레이와 같은 그리기 함수(`Overlay.Paint`)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
+- PEN STATUS 오른쪽: 연결된 타블렛 이름(HID 제품 문자열, `TabletInfo.Find`). 마지막으로 펜 리포트를 보낸 장치 → 와콤 디지타이저 → 아무 펜 디지타이저 순으로 찾고, 없으면 NO CONNECTION. 2초마다 다시 찾는다. 이 PC에서는 "Wacom Intuos Pro M"으로 읽혔다.
+- 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit.
 - `--uisnapshot <png>`: 설정 창을 화면에 띄우지 않고 PNG로 렌더한다. 모양 확인용.
 - Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
+- PowerShell 5.1에서 `Get-Content`/`Set-Content`로 소스를 고치면 `°`가 `째`로 깨진다. 소스 편집은 UTF-8로 읽고 쓰는 도구로 할 것.
