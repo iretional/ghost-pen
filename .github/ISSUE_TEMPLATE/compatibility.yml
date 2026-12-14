@@ -17,8 +17,8 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version
-      description: e.g. "Windows 11 24H2"
+      label: OS version
+      description: e.g. "Windows 11 24H2", "macOS 15.2"
   - type: checkboxes
     id: works
     attributes:
@@ -39,5 +39,5 @@ body:
     id: log
     attributes:
       label: ghost-pen.log
-      description: The log file next to the exe. Paste its contents here (it only has device IDs and ranges).
+      description: The log file next to the app (About → OPEN LOG). Paste its contents here (it only has device IDs and ranges).
       render: text

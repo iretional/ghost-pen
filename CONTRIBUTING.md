@@ -45,7 +45,7 @@ GhostPen/
     PenInput.Reports.cs     decoding tablet reports  ← support for new tablets goes here
   Drawing/                drawing the pen (SkiaSharp, no Windows code)
   Overlay/                the always-on-top window at the cursor (Win32)
-  Services/               update check, start with Windows, opening links
+  Services/               update check, start with Windows, opening links, problem reports
   Ui/                     the settings window (Avalonia, built in code, no XAML)
     SettingsWindow.Main.cs  the main page; .Advanced.cs and .About.cs are the other pages
     Ui.cs                   colors, fonts, icons

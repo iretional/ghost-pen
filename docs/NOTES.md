@@ -236,6 +236,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Services/UpdateChecker.cs` | Checks GitHub for a newer release |
 | `Services/StartupEntry.cs` | Start with Windows |
 | `Services/Shell.cs` | Opens links, files and folders |
+| `Services/ProblemReport.cs` | About → REPORT A PROBLEM: the prefilled bug report |
 | `Ui/Ui.cs` | Colors, fonts, icons and text styles of the settings window |
 | `Ui/SettingsWindow.cs` | The window, page switching, header, ☰ menu, update button |
 | `Ui/SettingsWindow.Main.cs`, `.Advanced.cs`, `.About.cs` | One file per page |
@@ -338,3 +339,13 @@ locks, so be careful when adding logic that needs several fields from the same m
   tested yet.
 - About's FONTS text differs from Figma because the app doesn't bundle fonts: "SUIT and JetBrains Mono (both
   SIL OFL 1.1) when installed; otherwise Segoe UI and Consolas."
+
+## 14. REPORT A PROBLEM (0.2.1)
+
+- About → REPORT A PROBLEM opens the bug report form (`issues/new?template=bug_report.yml`) with fields
+  filled through the link: `tablet` (tablet name), `version` (Ghost Pen version and OS) and `log` (a summary:
+  version, OS, .NET, display, tablet, pen report count, then `ghost-pen.log`). These query names are the
+  field `id`s in `.github/ISSUE_TEMPLATE/bug_report.yml`; rename one and the prefill silently stops working.
+- The log in the link is cut to 4,000 characters (keeping the start, where the device list is, and the end),
+  because long links break. The full text is also copied to the clipboard.
+- The app sends nothing itself. The form opens in the browser and the user reviews it before submitting.

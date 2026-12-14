@@ -37,14 +37,16 @@ sealed partial class SettingsWindow
         _aboutTablet = StatusRow(pc, "TABLET");
         StatusRow(pc, "PEN INPUT").Text = "RAW INPUT (HID)";
         var display = StatusRow(pc, "DISPLAY");
-        if (Screens.Primary is { } scr) display.Text = $"{scr.Bounds.Width} × {scr.Bounds.Height} @ {scr.Scaling * 100:F0}%";
+        string? displayText = Screens.Primary is { } scr ? $"{scr.Bounds.Width} × {scr.Bounds.Height} @ {scr.Scaling * 100:F0}%" : null;
+        display.Text = displayText ?? "";
         StatusRow(pc, "RUNTIME").Text = $".NET {Environment.Version.Major}";
 
         var links = TextSection(right, "LINKS", null, top: true);
         var linkChips = Chips();
         ActionChip(linkChips, "GITHUB", () => Shell.Open(UpdateChecker.RepoUrl));
         ActionChip(linkChips, "OPEN LOG", () => Shell.Open(Log.PathName));
-        ActionChip(linkChips, "REPORT A PROBLEM", () => Shell.Open(UpdateChecker.IssuesUrl));
+        // Opens the bug form with version, OS, tablet and log filled in (and copies them, see ProblemReport).
+        ActionChip(linkChips, "REPORT A PROBLEM", () => ProblemReport.Open(Clipboard, displayText));
         AddSpaced(links, linkChips);
 
         TextSection(right, "FONTS", "SUIT and JetBrains Mono (both SIL OFL 1.1) when installed; otherwise Segoe UI and Consolas.", top: true);

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something is broken or behaves wrong.
+description: Something is broken or behaves wrong. Tip - About → REPORT A PROBLEM in the app opens this form with the details below already filled in.
 labels: ["bug"]
 body:
   - type: textarea
@@ -16,10 +16,10 @@ body:
   - type: input
     id: version
     attributes:
-      label: Ghost Pen version and Windows version
+      label: Ghost Pen version and OS
   - type: textarea
     id: log
     attributes:
       label: ghost-pen.log
-      description: The log file next to the exe.
+      description: The log file next to the app (About → OPEN LOG). Filled in for you when you use REPORT A PROBLEM.
       render: text
