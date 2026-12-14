@@ -195,7 +195,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 ## 앱 아이콘 (2026-12-14)
 
-- 사용자 디자인 `PenOverlay/Assets/icon.svg`(256×256, 검은 둥근 사각형 위 흰 펜 윤곽선)를 exe·트레이·창 아이콘으로 쓴다.
-- SVG 렌더는 `AppIcon`의 작은 파서가 한다. 이 파일이 쓰는 것만 이해한다: viewBox, rect(rx/ry), path d, polygon points, CSS 클래스의 fill(색 또는 linearGradient, 그라데이션은 첫 색 하나로 칠함). 아이콘 SVG를 바꿀 때 다른 요소(circle, stroke, transform 등)를 쓰면 파서를 넓혀야 한다.
+- 사용자 디자인 `PenOverlay/Assets/icon.svg`(256×256, 검은 둥근 사각형 위 흰 펜, 원본은 사용자 바탕화면 SVG 폴더의 icon-ghostpen-black.svg. 흰 버전 icon-ghostpen-white.svg도 있다)를 exe·트레이·창 아이콘으로 쓴다.
+- SVG 렌더는 `AppIcon`의 작은 파서가 한다. 이 파일이 쓰는 것만 이해한다: viewBox, rect(rx/ry), path d, polygon points, transform(translate·rotate·scale·matrix), CSS 클래스의 fill(색 또는 linearGradient, 그라데이션은 첫 색 하나로 칠함, xlink:href로 이어지는 그라데이션은 못 읽음). 다른 요소(circle, stroke 등)를 쓰면 파서를 넓혀야 한다.
 - exe 아이콘은 빌드 때 SVG를 그릴 수 없어서 `Assets/icon.ico`를 미리 만들어 커밋해 둔다. SVG를 바꾸면 다시 만들 것: 빌드한 exe를 `--export-icon PenOverlay/Assets/icon.ico`로 실행한 뒤 다시 빌드. ico는 16~128px은 32비트 BMP, 256px은 PNG로 넣는다(작은 크기에 PNG를 넣으면 읽지 못하는 프로그램이 있었다).
-- 16px에서는 윤곽선이 1px 미만이라 회색으로 흐리게 보인다. 디자인 특성이다.
+- 처음 받은 디자인은 펜이 윤곽선이라 16px에서 흐렸다. 2026-12-14에 받은 지금 디자인은 꽉 찬 펜(회전한 rect)이라 16px에서도 또렷하다.

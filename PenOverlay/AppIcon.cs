@@ -9,7 +9,8 @@ namespace PenOverlay;
 
 /// <summary>
 /// The app icon, drawn from the embedded Assets/icon.svg (the user's design). Only what that file uses is
-/// understood: a viewBox, &lt;rect&gt; (with rx/ry), &lt;path d&gt; and &lt;polygon points&gt;, filled through
+/// understood: a viewBox, &lt;rect&gt; (with rx/ry), &lt;path d&gt; and &lt;polygon points&gt; with an optional
+/// transform (translate, rotate, scale, matrix), filled through
 /// CSS classes with a colour or a linear gradient (drawn in its first stop colour, as the file's gradient is
 /// a single colour). The Windows exe icon is Assets/icon.ico, made from the same SVG with --export-icon.
 /// </summary>
@@ -128,8 +129,30 @@ static class AppIcon
                     path.AddPoly(pts, true);
                     break;
             }
+            if (Attr(tag, "transform") is string tf) path.Transform(ParseTransform(tf));
             shapes.Add(new Shape(path, FillOf(tag)));
         }
         return (w, h, shapes);
+    }
+
+    /// <summary>SVG transform list, applied right to left as in SVG ("translate(..) rotate(..)" rotates first).</summary>
+    static SKMatrix ParseTransform(string list)
+    {
+        var m = SKMatrix.Identity;
+        foreach (Match t in Regex.Matches(list, "(\\w+)\\s*\\(([^)]*)\\)"))
+        {
+            var a = Array.ConvertAll(t.Groups[2].Value.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries),
+                v => float.Parse(v, CultureInfo.InvariantCulture));
+            SKMatrix step = t.Groups[1].Value switch
+            {
+                "translate" => SKMatrix.CreateTranslation(a[0], a.Length > 1 ? a[1] : 0),
+                "rotate" => a.Length >= 3 ? SKMatrix.CreateRotationDegrees(a[0], a[1], a[2]) : SKMatrix.CreateRotationDegrees(a[0]),
+                "scale" => SKMatrix.CreateScale(a[0], a.Length > 1 ? a[1] : a[0]),
+                "matrix" => new SKMatrix(a[0], a[2], a[4], a[1], a[3], a[5], 0, 0, 1),
+                _ => SKMatrix.Identity,
+            };
+            m = m.PreConcat(step);
+        }
+        return m;
     }
 }
