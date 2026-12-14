@@ -70,7 +70,7 @@ sealed class OverlayWindow : Window
         Settings.Changed += () => { ApplySize(); _visual.Dirty = true; };
     }
 
-    // The window only has to cover the pen's bounding box, which is re-centred every frame.
+    // The tip stays fixed at the window centre and the pen can point any way, so the window is twice its reach.
     void ApplySize() => Width = Height = PenVisual.WindowSize(Settings.Current);
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -175,15 +175,15 @@ sealed class PenVisual : FrameworkElement
 
     static double Pad(Settings s) => 24 * s.Scale + 10; // pressure ring / stroke width around the box
 
-    /// <summary>Window side in DIPs: the pen's bounding box is never larger than its length.</summary>
-    public static double WindowSize(Settings s) => PenLength * s.Scale + s.HoverLift + 2 * Pad(s);
+    /// <summary>Window side in DIPs: the pen can reach its full length in any direction from the centre.</summary>
+    public static double WindowSize(Settings s) => 2 * (PenLength * s.Scale + s.HoverLift + Pad(s));
 
     /// <summary>Where the tip is drawn, relative to the window centre (DIPs).</summary>
     public Vector TipOffset { get; private set; }
 
     Vector _axis, _ground; // tip-to-tail and shadow vectors of the last redraw
 
-    // Projects the smoothed tilt into screen space and re-centres the bounding box.
+    // Projects the smoothed tilt into screen space.
     void UpdateGeometry(Settings cfg)
     {
         // Pen axis in tablet space (x right, y toward user, z up), from tip to tail.
@@ -197,11 +197,10 @@ sealed class PenVisual : FrameworkElement
         _axis = new Vector(dx, dy * Math.Sin(el) - dz * Math.Cos(el)) * l;
         _ground = new Vector(dx, dy * Math.Sin(el)) * l; // shadow = footprint on the surface
 
-        double tailY = _axis.Y - _lift;
-        double minX = Math.Min(0, _axis.X), maxX = Math.Max(0, _axis.X);
-        double minY = Math.Min(0, tailY), maxY = Math.Max(0, tailY);
-        if (cfg.ShowShadow) { minY = Math.Min(minY, _ground.Y); maxY = Math.Max(maxY, _ground.Y); }
-        TipOffset = new Vector(-(minX + maxX) / 2, -(minY + maxY) / 2);
+        // The tip is deliberately kept at a fixed spot in the window. Re-centring the window on
+        // the pen's bounding box (a smaller window) made the pen shimmer: the window move and the
+        // redraw land on different frames, so the tip wobbles whenever the tilt changes.
+        TipOffset = default;
     }
 
     readonly PenState _s;
