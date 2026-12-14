@@ -108,12 +108,12 @@ sealed class PenVisual : FrameworkElement
     const double PenWidth = 13;
     const double ConeLength = 30;
     const double CameraElevationDeg = 55; // viewing angle above the tablet surface (90 = straight down)
-    const double HoverLift = 10;          // DIPs the pen floats above its shadow while hovering
+    const double HoverLift = 44;          // DIPs the pen floats above its shadow at maximum hover height
     const double Smoothing = 0.35;        // 0..1, higher = snappier
     const int TimeoutMs = 250;            // hide if no report for this long
 
     readonly PenState _s;
-    double _tx, _ty, _pressure, _alpha, _lift = HoverLift;
+    double _tx, _ty, _pressure, _alpha, _lift;
 
     static readonly Brush Body = Frozen(Color.FromArgb(225, 45, 48, 54));
     static readonly Brush BodyEraser = Frozen(Color.FromArgb(225, 200, 110, 120));
@@ -137,7 +137,7 @@ sealed class PenVisual : FrameworkElement
             _tx += (_s.TiltX - _tx) * Smoothing;
             _ty += (_s.TiltY - _ty) * Smoothing;
             _pressure += ((_s.Tip ? _s.Pressure : 0) - _pressure) * 0.5;
-            _lift += ((_s.Tip ? 0 : HoverLift) - _lift) * 0.4;
+            _lift += ((_s.Tip ? 0 : 4 + _s.Hover * HoverLift) - _lift) * 0.4;
         }
         bool visible = _alpha > 0.01;
         if (visible || wasVisible) InvalidateVisual();

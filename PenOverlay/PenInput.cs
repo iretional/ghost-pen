@@ -15,6 +15,7 @@ sealed class PenState
     public double TiltX;      // degrees, + = leaning right
     public double TiltY;      // degrees, + = leaning toward the user
     public bool HasTilt;
+    public double Hover = 0.25; // 0..1 height above the surface while hovering
     public long LastReportTick;
     public long ReportCount;
 }
@@ -37,6 +38,7 @@ sealed unsafe class PenInput
     {
         public IntPtr Preparsed;
         public string Name = "";
+        public bool IsDigitizer;
         public Dictionary<ushort, ValueCap> Caps = new();
     }
 
@@ -52,6 +54,7 @@ sealed unsafe class PenInput
         {
             new() { usUsagePage = PageDigitizer, usUsage = 0x02, dwFlags = RIDEV_INPUTSINK, hwndTarget = hwnd }, // Pen
             new() { usUsagePage = PageDigitizer, usUsage = 0x01, dwFlags = RIDEV_INPUTSINK, hwndTarget = hwnd }, // Digitizer
+            new() { usUsagePage = 0xFF00, usUsage = 0, dwFlags = RIDEV_INPUTSINK | RIDEV_PAGEONLY, hwndTarget = hwnd }, // Wacom vendor-mode reports
         };
         if (!RegisterRawInputDevices(rid, (uint)rid.Length, (uint)sizeof(RAWINPUTDEVICE)))
             Log.Write($"RegisterRawInputDevices failed: {Marshal.GetLastWin32Error()}");
@@ -96,14 +99,45 @@ sealed unsafe class PenInput
             if (*(uint*)p != 2) return; // RIM_TYPEHID
             IntPtr hDevice = *(IntPtr*)(p + 8);
             var dev = GetDevice(hDevice);
-            if (dev == null) return;
             uint sizeHid = *(uint*)(p + headerSize), n = *(uint*)(p + headerSize + 4);
             byte* data = p + headerSize + 8;
+            if (dev == null) return;
             for (uint i = 0; i < n; i++)
-                ParseReport(dev, data + i * sizeHid, sizeHid);
+            {
+                byte* r = data + i * sizeHid;
+                if (dev.IsDigitizer) ParseReport(dev, r, sizeHid);
+                else if (sizeHid >= 21 && r[0] == 0xDC && r[1] == 0x1E) ParseWacomVendor(r, sizeHid);
+            }
         }
     }
 
+    /// <summary>
+    /// Wacom vendor-mode pen report (collection page 0xFF00, report 0xDC, sub-type 0x1E).
+    /// With the Wacom driver installed the tablet stops sending standard HID pen reports and
+    /// sends these instead. Layout reverse-engineered on an Intuos Pro (056A:03F7):
+    ///   [3] status: 0x80 = entering proximity, 0x40 = in range with valid data, 0x01 = tip down
+    ///   [4..6] X  [7..9] Y  [10..11] pressure 0..8191
+    ///   [12..13] tilt X (deg, signed)  [14..15] tilt Y (deg, signed)
+    ///   [20] hover distance (~0x18 touching .. ~0x78 at the edge of range, 0xFF = unknown)
+    /// </summary>
+    void ParseWacomVendor(byte* r, uint len)
+    {
+        var s = State;
+        byte status = r[3];
+        s.InRange = (status & 0x40) != 0;
+        if (s.InRange)
+        {
+            s.TiltX = (short)(r[12] | (r[13] << 8));
+            s.TiltY = (short)(r[14] | (r[15] << 8));
+            s.HasTilt = true;
+            s.Tip = (status & 0x01) != 0;
+            s.Pressure = Math.Clamp((r[10] | (r[11] << 8)) / 8191.0, 0, 1);
+            s.Hover = s.Tip ? 0 : Math.Clamp((r[20] - 0x18) / 96.0, 0, 1);
+        }
+        else s.Tip = false;
+        s.LastReportTick = Environment.TickCount64;
+        if (s.ReportCount++ == 0) Log.Write("First pen report (Wacom vendor mode)");
+    }
     void ParseReport(Device dev, byte* report, uint len)
     {
         var s = State;
@@ -203,6 +237,7 @@ sealed unsafe class PenInput
         const int capSize = 72; // sizeof(HIDP_VALUE_CAPS)
         var caps = stackalloc byte[64]; // HIDP_CAPS
         if (HidP_GetCaps(dev.Preparsed, caps) != HidpSuccess) return;
+        dev.IsDigitizer = *(ushort*)(caps + 2) == PageDigitizer;
         ushort nVal = *(ushort*)(caps + 48); // NumberInputValueCaps
         if (nVal == 0) return;
         var vc = new byte[nVal * capSize];
@@ -228,7 +263,7 @@ sealed unsafe class PenInput
     }
 
     // ---- P/Invoke ----
-    const uint RIDEV_INPUTSINK = 0x00000100;
+    const uint RIDEV_INPUTSINK = 0x00000100, RIDEV_PAGEONLY = 0x00000020;
     const uint RID_INPUT = 0x10000003;
     const uint RIDI_PREPARSEDDATA = 0x20000005, RIDI_DEVICENAME = 0x20000007, RIDI_DEVICEINFO = 0x2000000b;
 
