@@ -10,13 +10,17 @@ on:
         description: "Release tag to attach the zips to, e.g. v0.2.1. Leave empty to only build and test."
         required: false
         default: ""
+      runner:
+        description: "Mac machine to use. Apple Silicon ones are sometimes busy; macos-15-intel is the Intel one."
+        required: false
+        default: "macos-latest"
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -28,8 +32,8 @@ jobs:
         run: bash scripts/package-macos.sh osx-arm64 "$VERSION" out
       - name: Build for Intel
         run: bash scripts/package-macos.sh osx-x64 "$VERSION" out
-      - name: Start it without a tablet (Apple Silicon)
-        run: bash scripts/smoke-macos.sh "out/arm64/Ghost Pen.app" smoke
+      - name: Start it without a tablet (the build for this machine)
+        run: bash scripts/smoke-macos.sh "out/$( [ "$(uname -m)" = arm64 ] && echo arm64 || echo x64 )/Ghost Pen.app" smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
