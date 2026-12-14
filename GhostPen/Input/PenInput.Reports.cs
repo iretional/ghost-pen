@@ -1,0 +1,108 @@
+using System.Text;
+using System;
+
+namespace GhostPen;
+
+/// <summary>
+/// Decoding pen reports: the place to look when adding support for another tablet.
+/// <see cref="ParseWacomVendor"/> handles Wacom's vendor report (driver installed); <see cref="ParseReport"/>
+/// handles standard HID digitizer reports. The byte layout is documented in docs/NOTES.md, section 3.
+/// </summary>
+sealed unsafe partial class PenInput
+{
+    /// <summary>
+    /// Wacom vendor-mode pen report (collection page 0xFF00, report 0xDC, sub-type 0x1E).
+    /// With the Wacom driver installed the tablet stops sending standard HID pen reports and
+    /// sends these instead. Layout reverse-engineered on an Intuos Pro (056A:03F7):
+    ///   [3] status: 0x80 = entering proximity, 0x40 = in range with valid data, 0x01 = tip down
+    ///   [4..6] X  [7..9] Y  [10..11] pressure 0..8191
+    ///   [12..13] tilt X (deg, signed)  [14..15] tilt Y (deg, signed)
+    ///   [20] hover distance (~0x18 touching .. ~0x78 at the edge of range, 0xFF = unknown)
+    /// </summary>
+    void ParseWacomVendor(byte* r, uint len)
+    {
+        var s = State;
+        byte status = r[3];
+        s.InRange = (status & 0x40) != 0;
+        if (s.InRange)
+        {
+            double ntx = (short)(r[12] | (r[13] << 8)), nty = (short)(r[14] | (r[15] << 8));
+            if (Stats.On && (ntx != s.TiltX || nty != s.TiltY)) Stats.TiltChanges++;
+            s.TiltX = ntx;
+            s.TiltY = nty;
+            s.HasTilt = true;
+            s.Tip = (status & 0x01) != 0;
+            s.Pressure = Math.Clamp((r[10] | (r[11] << 8)) / 8191.0, 0, 1);
+            s.Hover = s.Tip ? 0 : Math.Clamp((r[20] - 0x18) / 96.0, 0, 1);
+        }
+        else s.Tip = false;
+        s.LastReportTick = Environment.TickCount64;
+        if (s.ReportCount++ == 0) Log.Write("First pen report (Wacom vendor mode)");
+        WakeIfNeeded();
+    }
+    void ParseReport(Device dev, byte* report, uint len)
+    {
+        var s = State;
+        bool any = false;
+
+        fixed (ushort* u = _usages)
+        {
+            uint ulen = (uint)_usages.Length;
+            if (HidP_GetUsages(0, PageDigitizer, 0, u, ref ulen, dev.Preparsed, report, len) == HidpSuccess)
+            {
+                bool tip = false, inRange = false, invert = false, eraserTip = false;
+                for (int i = 0; i < ulen; i++)
+                {
+                    if (u[i] == UsageTip) tip = true;
+                    else if (u[i] == UsageInRange) inRange = true;
+                    else if (u[i] == UsageInvert) invert = true;
+                    else if (u[i] == UsageEraser) eraserTip = true;
+                }
+                s.Tip = tip || eraserTip;
+                s.Eraser = invert || eraserTip;
+                s.InRange = inRange || s.Tip;
+                any = true;
+            }
+        }
+
+        if (TryValue(dev, UsagePressure, report, len, out int pr, out var pc))
+        {
+            s.Pressure = pc.LogMax > 0 ? Math.Clamp(pr / (double)pc.LogMax, 0, 1) : 0;
+            any = true;
+        }
+        if (TryValue(dev, UsageXTilt, report, len, out int tx, out var txc) &&
+            TryValue(dev, UsageYTilt, report, len, out int ty, out var tyc))
+        {
+            s.TiltX = ToDegrees(tx, txc);
+            s.TiltY = ToDegrees(ty, tyc);
+            s.HasTilt = true;
+            any = true;
+        }
+
+        if (any)
+        {
+            WakeIfNeeded();
+            s.LastReportTick = Environment.TickCount64;
+            if (s.ReportCount++ == 0)
+                Log.Write($"First pen report: tilt={(s.HasTilt ? $"{s.TiltX:F1},{s.TiltY:F1}" : "n/a")} pressure={s.Pressure:F2} from {dev.Name}");
+        }
+    }
+
+    static double ToDegrees(int v, ValueCap c)
+    {
+        int maxAbs = Math.Max(Math.Abs(c.LogMin), Math.Abs(c.LogMax));
+        return maxAbs > 360 ? v / 100.0 : v; // hundredths of a degree vs. plain degrees
+    }
+
+    bool TryValue(Device dev, ushort usage, byte* report, uint len, out int value, out ValueCap cap)
+    {
+        value = 0;
+        if (!dev.Caps.TryGetValue(usage, out cap!)) return false;
+        if (HidP_GetUsageValue(0, PageDigitizer, 0, usage, out uint raw, dev.Preparsed, report, len) != HidpSuccess)
+            return false;
+        if (cap.LogMin < 0 && cap.BitSize is > 0 and < 32 && (raw & (1u << (cap.BitSize - 1))) != 0)
+            raw |= ~0u << cap.BitSize; // sign-extend
+        value = (int)raw;
+        return true;
+    }
+}

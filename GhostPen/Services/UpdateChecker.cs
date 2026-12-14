@@ -1,13 +1,11 @@
-using System;
-using System.Diagnostics;
-using System.Net;
 using System.Net.Http;
+using System.Net;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32;
+using System.Threading;
+using System;
 
-namespace PenOverlay;
+namespace GhostPen;
 
 /// <summary>
 /// Looks for a newer release on GitHub (Advanced → UPDATES). Reads only the latest release's tag through the
@@ -82,35 +80,4 @@ static class UpdateChecker
     }
 
     static string Text(Version v) => $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
-}
-
-/// <summary>Advanced → STARTUP: the "Ghost Pen" value under HKCU\...\Run.</summary>
-static class StartupEntry
-{
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "Ghost Pen";
-
-    /// <summary>"none" removes the entry; "settings" starts with the window open; "tray" starts hidden (--tray).</summary>
-    public static void Apply(string mode)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        try
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (mode is "settings" or "tray" && Environment.ProcessPath is string exe)
-                key.SetValue(Name, $"\"{exe}\"" + (mode == "tray" ? " --tray" : ""));
-            else if (key.GetValue(Name) != null)
-                key.DeleteValue(Name, false);
-        }
-        catch (Exception e) { Log.Write("Startup entry failed: " + e.Message); }
-    }
-}
-
-static class Shell
-{
-    /// <summary>Opens a URL, file or folder with its default program.</summary>
-    public static void Open(string target)
-    {
-        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
-        catch (Exception e) { Log.Write($"Open {target} failed: {e.Message}"); }
-    }
 }

@@ -105,24 +105,26 @@ whether it works or not. Both are useful.
 
 ## Build from source
 
-Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) on Windows.
+Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) on Windows. Open `GhostPen.sln` in Visual Studio
+or Rider, or use the command line:
 
 ```powershell
-dotnet run --project PenOverlay -c Release
+dotnet run --project GhostPen -c Release
 ```
 
 Single exe with .NET included (what the releases are):
 
 ```powershell
-dotnet publish PenOverlay -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish
+dotnet publish GhostPen -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
 Smaller exe that needs the .NET 9 runtime installed:
 
 ```powershell
-dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
+dotnet publish GhostPen -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
 ```
 
+Want to change something? [CONTRIBUTING.md](CONTRIBUTING.md) walks you through the code in a few minutes.
 Developer notes (why things are done the way they are, the Wacom report layout, measurements, known issues)
 are in [docs/NOTES.md](docs/NOTES.md). Read them before changing the code.
 

@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 
-namespace PenOverlay;
+namespace GhostPen;
 
 /// <summary>User-adjustable settings, persisted as settings.json next to the executable.</summary>
 sealed class Settings

@@ -1,14 +1,18 @@
 using System;
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia;
 
-namespace PenOverlay;
+namespace GhostPen;
 
+/// <summary>
+/// Start-up: reads the command-line flags (see CONTRIBUTING.md), loads settings, starts pen input and the
+/// overlay, and runs the Avalonia app with the tray icon and the settings window.
+/// </summary>
 static class Program
 {
     public static string[] Args = Array.Empty<string>();

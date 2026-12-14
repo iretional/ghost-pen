@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>GhostPen</AssemblyName>
-    <RootNamespace>PenOverlay</RootNamespace>
+    <RootNamespace>GhostPen</RootNamespace>
     <Version>0.2.0</Version>
     <AssemblyTitle>Ghost Pen</AssemblyTitle>
     <Company>Ireh Choi</Company>

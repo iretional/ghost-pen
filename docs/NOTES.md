@@ -1,7 +1,6 @@
 # Developer notes
 
-What was learned while building Ghost Pen (repo `ghost-pen`, first called `pen-overlay`), the decisions made
-and why, and what still isn't verified. Read this before changing the code.
+What was learned while building Ghost Pen, the decisions made and why, and what still isn't verified. Read this before changing the code.
 
 ## 1. Purpose
 
@@ -80,7 +79,7 @@ never been tested with real data**, because no standard reports arrive on the de
 1. Run the app and open `ghost-pen.log` next to the exe. It lists the digitizer devices found and their value
    ranges.
 2. If there's no `First pen report` line, reports aren't reaching the app. It's not a drawing problem.
-3. To decode a vendor report, temporarily add a hex dump per report ID in `HandleRawInput`, then hover,
+3. To decode a vendor report, temporarily add a hex dump per report ID in `HandleRawInput` (`Input/PenInput.cs`), then hover,
    touch, tilt and leave one at a time and watch which bytes change. That's how the table above was found.
 4. When waiting for a condition, don't be fooled by the once-a-second heartbeat (it happened once).
 
@@ -104,7 +103,7 @@ never been tested with real data**, because no standard reports arrive on the de
   cursor is always ahead of DWM composition, so they can't match exactly; `PredictionMs` (cursor prediction,
   a speed-based lead) closes most of the gap. Low-level mouse hooks are not used because they can slow down
   system input.
-- **Pen shape:** the silhouette `PenOverlay/Assets/pen.svg` (one path, tip at bottom center, standing
+- **Pen shape:** the silhouette `GhostPen/Assets/pen.svg` (one path, tip at bottom center, standing
   straight up) is embedded. Only the path commands M L H V C S Z are supported. Replacing it with a `pen.svg`
   next to the exe was removed on 2026-12-14 (a solid of revolution can't show clips, buttons or angular
   sections). The silhouette isn't simply squashed: a standing pen should look like a standing pen, not a
@@ -219,16 +218,31 @@ Quit from the ☰ menu or by right-clicking the tray icon → Quit.
 
 ## 8. Code map
 
+Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything is in the `GhostPen` folder:
+
 | File | Role |
 |---|---|
-| `PenOverlay/PenInput.cs` | Input thread, Raw Input registration, standard HID and Wacom vendor report decoding, tablet name (`TabletInfo`), log |
-| `PenOverlay/Program.cs` | Entry point, command-line flags, Avalonia app, tray icon and menu |
-| `PenOverlay/PenDrawing.cs` | Pen drawing (`PenPainter.Paint`, SkiaSharp) and pen shape (`PenShape`). Platform-independent: the overlay and the preview share it, and a future macOS overlay could too |
-| `PenOverlay/Overlay.cs` | Windows overlay (`Overlay`: layered window, drawing thread, filter, cursor prediction), `--snapshot`, `--bench`, `--stats` |
-| `PenOverlay/Settings.cs` | Loading and saving settings |
-| `PenOverlay/AppServices.cs` | Update check (`UpdateChecker`), start with Windows (`StartupEntry`), opening links and folders (`Shell`) |
-| `PenOverlay/AppIcon.cs` | App icon. Scales `Assets/icon.png` down with Skia (mipmaps) for the tray and window, and `--export-icon <file.ico>` writes the exe icon `Assets/icon.ico` |
-| `PenOverlay/SettingsWindow.cs` | Settings window (Avalonia, built in code from the Figma design): main page, ☰ menu, Advanced and About pages, preview, number fields |
+| `Program.cs` | Entry point, command-line flags, Avalonia app, tray icon and menu |
+| `Settings.cs` | All settings, loading and saving `settings.json` |
+| `Log.cs` | `ghost-pen.log` |
+| `Input/PenState.cs` | The latest pen state (tilt, pressure, contact, ...) shared by input and drawing |
+| `Input/PenInput.cs` | Input thread, Raw Input registration, finding devices |
+| `Input/PenInput.Reports.cs` | Decoding reports: Wacom vendor report and standard HID digitizer. **Start here to support another tablet** |
+| `Input/TabletInfo.cs` | The connected tablet's name |
+| `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
+| `Drawing/PenShape.cs` | The pen's 3D outline, made from `Assets/pen.svg` |
+| `Overlay/Overlay.cs` | Windows overlay: layered window, drawing thread, smoothing filter, cursor prediction, `--snapshot`, `--bench` |
+| `Overlay/Stats.cs` | `--stats` and the Log performance option |
+| `Services/UpdateChecker.cs` | Checks GitHub for a newer release |
+| `Services/StartupEntry.cs` | Start with Windows |
+| `Services/Shell.cs` | Opens links, files and folders |
+| `Ui/Ui.cs` | Colors, fonts, icons and text styles of the settings window |
+| `Ui/SettingsWindow.cs` | The window, page switching, header, ☰ menu, update button |
+| `Ui/SettingsWindow.Main.cs`, `.Advanced.cs`, `.About.cs` | One file per page |
+| `Ui/SettingsWindow.Parts.cs` | Shared building blocks: sections, sliders, chips, buttons |
+| `Ui/SettingsWindow.Snapshot.cs` | `--uisnapshot` |
+| `Ui/NumberInput.cs`, `Ui/LineSlider.cs` | The slider's number box and track |
+| `Ui/AppIcon.cs` | App icon for the tray, window and exe |
 
 `PenState` is written by the input thread and read by the UI thread. Fields are read individually without
 locks, so be careful when adding logic that needs several fields from the same moment.
@@ -255,7 +269,7 @@ locks, so be careful when adding logic that needs several fields from the same m
 
 ## 11. Settings window
 
-- Follows the Figma design "Settings window / Mono dark" (`SettingsWindow.cs`). The design is changed in
+- Follows the Figma design "Settings window / Mono dark" (`Ui/SettingsWindow*.cs`). The design is changed in
   Figma first and then ported to the app.
 - Window: width 900, padding 24 top/bottom and 30 left/right, corner radius 8, a borderless transparent
   Avalonia window (`WindowDecorations.None`, `TransparencyLevelHint = Transparent`). Left column 360 (PREVIEW,
@@ -296,14 +310,14 @@ locks, so be careful when adding logic that needs several fields from the same m
 
 ## 12. App icon
 
-- `PenOverlay/Assets/icon.png` (257 × 257, a light gray pen on a dark gradient rounded square) is the exe,
+- `GhostPen/Assets/icon.png` (257 × 257, a light gray pen on a dark gradient rounded square) is the exe,
   tray and window icon. There's also a variant for light backgrounds that isn't used yet.
 - It started as an SVG drawn by a small SVG parser in the app; when it switched to PNG the parser and
   `icon.svg` were removed (they're in commit 0a63050).
 - The tray and window icons scale the PNG down with mipmapped linear sampling, so large reductions don't get
   jagged.
 - The exe icon can't be generated at build time, so `Assets/icon.ico` is committed. If the PNG changes,
-  rebuild it: run the built exe with `--export-icon PenOverlay/Assets/icon.ico`, then build again. The .ico
+  rebuild it: run the built exe with `--export-icon GhostPen/Assets/icon.ico`, then build again. The .ico
   holds 32-bit BMP frames for 16–128 px and a PNG frame for 256 px (some programs can't read PNG frames at
   small sizes).
 

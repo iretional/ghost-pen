@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using SkiaSharp;
 
-namespace PenOverlay;
+namespace GhostPen;
 
 /// <summary>
 /// The app icon: the user's Assets/icon.png (257 x 257), scaled down with mipmaps for the tray, the window and
@@ -12,7 +12,7 @@ static class AppIcon
 {
     static readonly Lazy<SKImage> Source = new(() =>
     {
-        using var res = typeof(AppIcon).Assembly.GetManifestResourceStream("PenOverlay.Assets.icon.png")!;
+        using var res = typeof(AppIcon).Assembly.GetManifestResourceStream("GhostPen.Assets.icon.png")!;
         return SKImage.FromEncodedData(res).ToRasterImage(true);
     });
 
