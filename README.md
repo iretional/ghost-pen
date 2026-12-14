@@ -20,6 +20,9 @@ Choose **More info → Run anyway**, or build it yourself from source (below).
 
 ## Features
 
+- **Lightweight:** smooth 60 fps on about 4% of a single CPU core while the pen moves, and next to
+  nothing when it's away. No GPU needed, so your drawing app and stream encoder keep the machine. See
+  [Performance](#performance).
 - A 3D-looking pen that leans with the real pen's tilt and lifts off the cursor as you hover above the tablet
 - A pressure ring at the tip, a shadow, and a different look when you flip to the eraser
 - Click-through, always-on-top overlay: it never gets in the way of your drawing app
@@ -48,6 +51,23 @@ https://github.com/user-attachments/assets/c4fbd8d3-6d0f-4ec5-a98d-2bf38221d6e6
 https://github.com/user-attachments/assets/48a68e85-b6be-489e-b1e4-b008d2813693
 
 ![Settings window](docs/images/settings.png)
+
+## Performance
+
+Ghost Pen is built to stay out of the way of your drawing app and your stream encoder.
+
+| | CPU |
+|---|---|
+| Pen moving nonstop (worst case, `--bench`) | **~4% of one core** at 60 fps (about 0.2% of the whole CPU) |
+| Waiting in the tray, pen away | **under 1% of one core** |
+
+- It redraws the pen only when its shape changes, and only the area around the pen, not the whole screen.
+- When the pen leaves the tablet, the overlay hides and its drawing thread sleeps.
+- It reads the tablet passively. No mouse hooks, nothing that slows down system input.
+
+Measured with 0.2.0 on a Ryzen 9 5900X, 2560 × 1440 at 60 Hz, Windows 11, default settings; about 110 MB of
+memory in the tray. The frame rate follows your monitor, so a 144 Hz screen draws more often and uses
+proportionally more. To measure your own machine, run `GhostPen.exe --bench` and check `ghost-pen.log`.
 
 ## Compatibility
 
