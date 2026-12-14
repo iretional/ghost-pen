@@ -1,0 +1,43 @@
+name: Compatibility report
+description: Tried Ghost Pen on your tablet? Tell us whether it worked (both outcomes help).
+labels: ["compatibility"]
+body:
+  - type: input
+    id: tablet
+    attributes:
+      label: Tablet
+      description: Brand and model, e.g. "Wacom Intuos Pro M (PTH-660)", "Huion Kamvas 16", "XP-Pen Deco 01 V2"
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: Tablet driver and version
+      description: e.g. "Wacom 6.4.7", "Huion 15.7", "none / Windows Ink only"
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: e.g. "Windows 11 24H2"
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      options:
+        - label: The pen shows up and follows the cursor
+        - label: It leans with the pen's tilt
+        - label: The pressure ring reacts to pressure
+        - label: It fades / rises when hovering above the tablet
+        - label: The status in the settings window shows the right tablet name
+        - label: Pressure still works normally in my drawing app
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Wrong tilt direction, jitter, delay, crashes, which drawing app you use...
+  - type: textarea
+    id: log
+    attributes:
+      label: pen-overlay.log
+      description: The log file next to the exe. Paste its contents here (it only has device IDs and ranges).
+      render: text

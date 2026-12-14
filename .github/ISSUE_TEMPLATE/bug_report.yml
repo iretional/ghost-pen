@@ -1,0 +1,25 @@
+name: Bug report
+description: Something is broken or behaves wrong.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what happened instead. Screenshots or a short clip help a lot.
+    validations:
+      required: true
+  - type: input
+    id: tablet
+    attributes:
+      label: Tablet and driver
+  - type: input
+    id: version
+    attributes:
+      label: Ghost Pen version and Windows version
+  - type: textarea
+    id: log
+    attributes:
+      label: pen-overlay.log
+      description: The log file next to the exe.
+      render: text

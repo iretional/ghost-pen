@@ -1,38 +1,92 @@
-# pen-overlay
+# Ghost Pen
 
-판타블렛(Wacom 등)의 펜 기울기·필압을 읽어, 모니터의 커서 위치에 가상의 펜을 오버레이로 그려 주는 Windows 앱.
+Ghost Pen draws a virtual pen on your screen, right at the cursor, that follows the real pen on your drawing
+tablet: its **tilt**, **pressure** and **hover height**. It's made for drawing tutorials, streams and screen
+recordings, so viewers can see how the pen is held, not just where the cursor goes.
 
-## 동작 방식
+![Settings window](docs/images/settings.png)
 
-- **입력**: Raw Input(`RIDEV_INPUTSINK`)으로 HID 디지타이저(usage page 0x0D) 리포트를 관찰만 한다. Wintab 컨텍스트를 열지 않으므로 그림 프로그램의 필압 입력을 가로채지 않는다.
-- **와콤 전용 모드**: 와콤 드라이버가 설치되어 있으면 타블렛이 표준 HID 펜 리포트 대신 전용 리포트(page 0xFF00, report 0xDC)를 보낸다. 이 리포트를 직접 해석해 기울기·필압·호버 높이를 얻는다. 바이트 배치는 Intuos Pro(056A:03F7)에서 실측한 것이라 다른 모델은 다를 수 있다(`PenInput.ParseWacomVendor`).
-- **위치**: 시스템 커서 위치(`GetCursorPos`)를 그대로 쓴다. 타블렛 매핑 설정과 항상 일치한다.
-- **표시**: 투명·항상 위·클릭 통과(WS_EX_TRANSPARENT) 창이 커서를 따라다니며 펜 몸통, 그림자, 필압 링을 그린다.
+> **Status: early preview (0.1.0).** It works well on the one tablet it was built with. I'm looking for
+> people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
 
-## 빌드 / 실행
+## Download
 
-.NET 9 SDK 필요.
+Get `GhostPen-<version>-win-x64.exe` from [Releases](../../releases). It's a single file with everything
+included: no installer, no .NET to install. Put it in a folder you can write to (it saves `settings.json` and
+`pen-overlay.log` next to itself) and run it.
+
+Windows SmartScreen may warn that the app is from an unknown publisher, because the exe isn't code-signed.
+Choose **More info → Run anyway**, or build it yourself from source (below).
+
+## Features
+
+- A 3D-looking pen that leans with the real pen's tilt and lifts off the cursor as you hover above the tablet
+- A pressure ring at the tip, a shadow, and a different look when you flip to the eraser
+- Click-through, always-on-top overlay: it never gets in the way of your drawing app
+- **Doesn't steal pen input.** It only *observes* the tablet's HID reports (Raw Input), so pressure keeps
+  working in Photoshop, Krita, Clip Studio, etc.
+- Settings with a live preview: opacity, pen size, viewing angle, smoothness, how long to keep the pen after
+  the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring and flipping
+  left/right or front/back tilt
+- Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the tray menu.
+
+## Compatibility
+
+| | Status |
+|---|---|
+| Wacom Intuos Pro M (PTH-660), Windows 11, Wacom driver installed | ✅ Tested |
+| Other Wacom tablets | ❓ Untested. Should work if the driver sends the same report format; may need small fixes |
+| Non-Wacom tablets (Huion, XP-Pen, Xencelabs, …) | ❓ Untested. Uses the standard HID digitizer path, which may or may not report tilt |
+| Windows Ink / Surface pens | ❓ Untested |
+| macOS, Linux | ❌ Not yet. The settings window uses a cross-platform UI (Avalonia), but pen input and the overlay use Windows APIs, so this needs a real port, not just testing |
+
+If you try it on anything not marked ✅, please [open a compatibility report](../../issues/new/choose),
+whether it works or not. Both are useful.
+
+## How you can help
+
+- **Test it on your tablet** and file a compatibility report. Attach `pen-overlay.log` from the app folder:
+  it lists the pen devices the app found, what each one reports (pressure and tilt ranges), and whether pen
+  reports arrived. It contains no personal data, just device IDs.
+- **Non-Wacom tablets:** if the pen shows but doesn't tilt, the log helps me see what your tablet reports.
+- **macOS / Linux port:** pen input and the overlay window need platform code. Issues labeled
+  `macOS support` and `Linux support` are open for discussion.
+- Issues labeled `good first issue` are small, well-scoped tasks.
+
+## How it works
+
+- **Input:** Raw Input with `RIDEV_INPUTSINK` on HID digitizers (usage page 0x0D). It only listens, and never
+  opens a Wintab context, so it can't take pressure away from your drawing app.
+- **Wacom vendor reports:** with the Wacom driver installed, the tablet sends its own report (page 0xFF00,
+  report 0xDC) instead of the standard one. Ghost Pen parses it for tilt, pressure and hover height. The byte
+  layout was measured on an Intuos Pro (056A:03F7), so other models may differ (`PenInput.ParseWacomVendor`).
+- **Position:** the system cursor (`GetCursorPos`), so it always matches your tablet mapping.
+- **Drawing:** SkiaSharp, into a transparent, click-through, layered Win32 window.
+- **Settings window:** Avalonia 12.
+
+## Build from source
+
+Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) on Windows.
 
 ```powershell
 dotnet run --project PenOverlay -c Release
 ```
 
-단일 실행 파일로 만들려면(`dist/PenOverlay.exe`, .NET 9 런타임 필요. WPF를 안 쓰므로 데스크톱 런타임은 필요 없다):
+Single exe with .NET included (what the releases are):
+
+```powershell
+dotnet publish PenOverlay -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish
+```
+
+Smaller exe that needs the .NET 9 runtime installed:
 
 ```powershell
 dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
 ```
 
-## 설정
+Developer notes (why things are done the way they are, the Wacom report layout, measurements, known issues)
+are in [docs/NOTES.md](docs/NOTES.md). They're written in Korean for now.
 
-실행하면 설정 창이 뜬다. 닫기(X)나 Esc를 누르면 창이 트레이로 들어가 작업 표시줄에서 사라지고, 펜은 계속 동작한다. 트레이 아이콘을 클릭하면 다시 열린다. 종료는 트레이 우클릭 → Quit.
+## License
 
-불투명도, 펜 크기, 시점 각도, 반응 속도, 호버 높이, 신호 끊김 후 유지 시간, 그림자·필압 링 표시, 기울기 반전을 조정할 수 있고 변경 즉시 반영된다. 값은 실행 파일 옆 `settings.json`에 저장된다. 진단 로그는 같은 위치의 `pen-overlay.log`.
-
-## 개발 노트
-
-입력 방식의 근거, 와콤 전용 리포트 구조, 겪은 문제, 성능 측정값, 미확인 사항은 [docs/NOTES.md](docs/NOTES.md)에 정리되어 있다. 코드를 고치기 전에 먼저 읽을 것.
-
-## 펜 모양 바꾸기
-
-펜 모양은 앱에 들어 있는 `PenOverlay/Assets/pen.svg`입니다. 앱은 이 실루엣을 회전체로 보고 기울기에 맞춰 입체처럼 그립니다. (예전에는 실행 파일 옆의 `pen.svg`로 바꿀 수 있었지만 2026-12-14에 뺐습니다.)
+[MIT](LICENSE) © 2026 Ireh Choi
