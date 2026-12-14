@@ -203,7 +203,7 @@ sealed unsafe class Overlay
         var cfg = Settings.Current;
         double scale = cfg.Scale * _dpi, len = PenLength * scale;
         double margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
-        double trailMax = cfg.MotionTrail > 0.005 ? 0.5 * len : 0;
+        double trailMax = cfg.MotionTrail > 0.005 ? len : 0;
         EnsureBuffer((int)Math.Ceiling(2 * (len + cfg.HoverLift * _dpi + margin + 3 * scale + trailMax)));
 
         if (!GetCursorPos(out POINT p)) return;
@@ -320,16 +320,17 @@ sealed unsafe class Overlay
 
     // ---- motion trail -----------------------------------------------------------------------
 
-    const int TrailGhosts = 6;
+    const int TrailGhosts = 12, TrailFrames = 6;
     readonly PointF[] _trail = new PointF[TrailGhosts];   // ghost offsets from the current tip, px
     readonly float[] _trailAlpha = new float[TrailGhosts];
     int _trailCount;
-    POINT _h1, _h2;            // cursor position one and two frames ago
+    readonly POINT[] _hist = new POINT[TrailFrames + 1];  // cursor position 0..TrailFrames frames ago
     long _trailTs;
 
     // During fast moves the pen jumps tens of pixels per frame and reads as separate pens. Faint
-    // copies along the path it just travelled bridge the gap. The pen itself always stays sharp,
-    // and there is no trail while the tip is down (drawing needs a clear tip).
+    // copies along the path it travelled over the last few frames bridge the gap and fade out.
+    // The pen itself always stays sharp, and there is no trail while the tip is down (drawing
+    // needs a clear tip). Slow moves get no trail simply because the copies sit under the pen.
     void UpdateTrail(POINT p, Settings cfg, double scale, double trailMax)
     {
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -340,24 +341,26 @@ sealed unsafe class Overlay
         }
         bool stale = (now - _trailTs) > System.Diagnostics.Stopwatch.Frequency / 10; // history is from an earlier visit
         _trailTs = now;
-        if (stale) { _h1 = _h2 = p; }
-        double d = Math.Sqrt(Math.Pow(p.X - _h1.X, 2) + Math.Pow(p.Y - _h1.Y, 2));
-        double strength = Math.Clamp(cfg.MotionTrail, 0, 1) * Math.Clamp((d - 6 * scale) / (24 * scale), 0, 1);
+        for (int i = TrailFrames; i > 0; i--) _hist[i] = stale ? p : _hist[i - 1];
+        _hist[0] = p;
+
         _trailCount = 0;
-        if (strength > 0.01 && trailMax > 0 && !_s.Tip)
+        double strength = Math.Clamp(cfg.MotionTrail, 0, 1);
+        if (strength < 0.005 || trailMax <= 0 || _s.Tip) return;
+        for (int j = 1; j <= TrailGhosts; j++)
         {
-            for (int j = 1; j <= TrailGhosts; j++)
-            {
-                double t = j / 3.0; // frames back: 1/3 .. 2
-                double x = t <= 1 ? (_h1.X - p.X) * t : (_h1.X - p.X) + (_h2.X - _h1.X) * (t - 1);
-                double y = t <= 1 ? (_h1.Y - p.Y) * t : (_h1.Y - p.Y) + (_h2.Y - _h1.Y) * (t - 1);
-                double dist = Math.Sqrt(x * x + y * y);
-                if (dist > trailMax) { x *= trailMax / dist; y *= trailMax / dist; }
-                _trail[_trailCount] = new PointF((float)x, (float)y);
-                _trailAlpha[_trailCount++] = (float)(strength * 0.32 * (1 - j / (TrailGhosts + 1.0)));
-            }
+            double t = j * (double)TrailFrames / TrailGhosts; // frames back
+            int i0 = Math.Min((int)t, TrailFrames - 1);
+            double f = t - i0;
+            double x = _hist[i0].X + (_hist[i0 + 1].X - _hist[i0].X) * f - p.X;
+            double y = _hist[i0].Y + (_hist[i0 + 1].Y - _hist[i0].Y) * f - p.Y;
+            double dist = Math.Sqrt(x * x + y * y);
+            if (dist > trailMax) break;
+            double a = strength * 0.5 * (1 - t / (TrailFrames + 1.0)) * Math.Clamp(dist / (20 * scale), 0, 1);
+            if (a < 0.01) continue;
+            _trail[_trailCount] = new PointF((float)x, (float)y);
+            _trailAlpha[_trailCount++] = (float)a;
         }
-        _h2 = _h1; _h1 = p;
     }
 
     // ---- cursor lead -------------------------------------------------------------------------
@@ -390,7 +393,7 @@ sealed unsafe class Overlay
         _memDc = CreateCompatibleDC(IntPtr.Zero);
         var cfg = Settings.Current;
         double scale = cfg.Scale * _dpi, len = PenLength * scale, margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
-        EnsureBuffer((int)Math.Ceiling(2 * (len + margin + 3 * scale + 0.5 * len)));
+        EnsureBuffer((int)Math.Ceiling(2 * (len + margin + 3 * scale + len)));
         (double, double)[] poses = { (0, 0), (20, 0), (45, 0), (60, 0), (-40, 0), (0, 40), (0, -40), (35, 35), (-35, -35), (60, -30) };
         using var sheet = new Bitmap(_side / 2 * poses.Length, _side);
         using (var sg = Graphics.FromImage(sheet))
@@ -403,8 +406,8 @@ sealed unsafe class Overlay
                 if (i >= 7) // last poses: as if moving fast to the right, trail at full strength
                     for (int j = 1; j <= TrailGhosts; j++)
                     {
-                        _trail[_trailCount] = new PointF(-j * 22f, j * 4f);
-                        _trailAlpha[_trailCount++] = (float)(0.32 * (1 - j / (TrailGhosts + 1.0)));
+                        _trail[_trailCount] = new PointF(-j * 30f, j * 5f);
+                        _trailAlpha[_trailCount++] = (float)(0.5 * (1 - j / (TrailGhosts + 1.0)));
                     }
                 Draw(cfg, scale, len, margin);
                 sg.DrawImage(_bmp!, i * _side / 2 - _side / 4, 0);
