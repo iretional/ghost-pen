@@ -12,7 +12,7 @@
 |---|---|
 | OS | Windows 11 Pro |
 | 타블렛 | Wacom Intuos Pro M (USB VID `056A`, PID `03F7`), 와콤 드라이버 설치됨 |
-| 빌드 | .NET 9 SDK, C#. 설정 창은 WPF, 트레이 아이콘은 WinForms, 오버레이는 Win32 + GDI+ |
+| 빌드 | .NET 9 SDK, C#. 설정 창·트레이는 Avalonia 12.2.1, 펜 그리기는 SkiaSharp, 오버레이 창·펜 입력은 Win32 (2026-12-14에 WPF·WinForms·GDI+에서 옮김) |
 
 모든 실측은 이 한 대에서만 했다. 다른 모델·드라이버 버전에서는 아래 내용이 달라질 수 있다.
 
@@ -71,12 +71,12 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 
 - 위치는 타블렛 좌표가 아니라 **시스템 커서 위치(`GetCursorPos`)** 를 쓴다. 타블렛 매핑·모니터 설정과 항상 일치한다.
 - 창은 투명·항상 위·클릭 통과(`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`)다. 포커스를 가져가지 않고 펜·마우스 입력은 아래 창으로 통과한다.
-- **그리기는 WPF가 아니라 전용 스레드의 Win32 레이어드 창이다(`Overlay` 클래스).** 매 프레임 펜을 GDI+로 오프스크린 버퍼(DIB)에 그리고, `UpdateLayeredWindow` 한 번으로 창의 위치·크기·픽셀을 함께 넘긴다. 펜의 경계 상자만 보내므로 가볍고, 위치와 그림이 원자적으로 바뀌므로 펜촉이 커서에 대해 흔들리지 않는다. 프레임 간격은 `DwmFlush()`로 화면 주사율에 맞춘다.
+- **그리기는 WPF가 아니라 전용 스레드의 Win32 레이어드 창이다(`Overlay` 클래스).** 매 프레임 펜을 SkiaSharp로 오프스크린 버퍼(DIB 섹션 메모리에 바로 연결한 `SKSurface`)에 그리고, `UpdateLayeredWindow` 한 번으로 창의 위치·크기·픽셀을 함께 넘긴다. 펜의 경계 상자만 보내므로 가볍고, 위치와 그림이 원자적으로 바뀌므로 펜촉이 커서에 대해 흔들리지 않는다. 프레임 간격은 `DwmFlush()`로 화면 주사율에 맞춘다.
 - 이전 방식(WPF `AllowsTransparency` 창)은 쓰지 말 것. 겪은 문제: (1) 1300px 정사각 창 전체를 WPF 렌더 스레드로 다시 그려 프레임이 빠졌다(프레임 간격 최대 47ms, 기울기가 뚝뚝 끊겨 보임). (2) 창 이동(`SetWindowPos`)과 다시 그리기가 별개 단계라 경계 상자 창은 지글거렸다. (3) 펜 리포트마다 창을 옮기면 WPF가 초당 190번씩 렌더했고, 입력 스레드에서 비동기로 옮기면 낡은 좌표가 뒤늦게 재생되어 펜이 엉뚱한 곳으로 갔다 돌아왔다. 하드웨어 커서는 DWM 합성보다 항상 앞서므로 완전히 일치시킬 수는 없고, 남는 차이는 `PredictionMs`(커서 예측 시간, 속도 기반 선행 보정)로 줄인다. 저수준 마우스 훅은 시스템 입력을 늦출 수 있으므로 쓰지 않는다.
 - **펜 모양**: 사용자가 만든 실루엣 `PenOverlay/Assets/pen.svg`(펜촉이 아래 가운데, 위로 곧게 선 경로 하나)를 내장한다. 경로 명령은 M L H V C S Z만 지원한다. 실행 파일 옆 `pen.svg`로 바꾸는 기능은 2026-12-14에 뺐다(회전체라 클립·버튼·각진 단면을 못 살려서, 사용자 결정). 실루엣을 그대로 눌러 그리지 않는다(사용자 요구: 세운 펜이 짜부된 그림이 아니라 세워진 펜처럼 보여야 함). 실루엣에서 높이별 반지름을 뽑아 **회전체**로 보고, 단면 원 64개를 시선 각도에 맞는 타원으로 투영해 합친 것이 외곽선이다(`PenShape.Solid`). 꼬리 끝면은 밝은 색 타원으로 따로 그린다. 외곽선은 타원을 하나씩 그리지 않고, 높이별 반폭 = max(각 타원의 그 높이에서의 반폭, 실루엣 직선 보간)을 72행에서 계산해 **다각형 하나**로 만든다. 타원 64개를 직접 긋고 채우면 CPU가 한 코어의 약 21%까지 올랐고(다각형 방식은 약 7.5%), 직선 보간을 빼면 옆에서 볼 때 외곽이 울퉁불퉁해진다. 그림자도 같은 입체를 위에서 비춘 것으로 만든다.
 - 모양 확인: `PenOverlay.exe --snapshot <파일.png>`가 여러 기울기의 펜을 한 장에 그려 저장한다. 타블렛 없이 모양을 볼 때 쓴다.
 - 투영: 타블렛 면을 `CameraElevation` 각도에서 내려다본 것으로 그린다. 90°면 수직으로 내려다보는 것이라 세운 펜이 점으로 보인다.
-- PerMonitorV2 DPI 인식. 오버레이는 전부 물리 픽셀로 계산하고 크기에 시스템 DPI 배율을 곱한다. 설정 창만 WPF(DIP)다.
+- PerMonitorV2 DPI 인식. 오버레이는 전부 물리 픽셀로 계산하고 크기에 시스템 DPI 배율을 곱한다. 설정 창만 Avalonia(DIP)다.
 
 ## 5. 겪은 문제와 해결
 
@@ -118,7 +118,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 ### 6.3 알려진 한계
 
 - 독점 전체 화면 프로그램 위에서는 항상-위 창 때문에 표시 지연이 한 프레임 늘 수 있다.
-- 그리기는 CPU(GDI+)로 한다. 더 줄이려면 Direct2D + DirectComposition이 필요하지만 현재 비용으로는 필요성이 낮다.
+- 그리기는 CPU(SkiaSharp 래스터)로 한다. GDI+에서 옮긴 뒤 `--bench`: 60fps, 코어 하나의 3.6~5.2%(옮기기 전 4.2~5.2%). 더 줄이려면 GPU 합성이 필요하지만 현재 비용으로는 필요성이 낮다.
 
 ## 7. 설정
 
@@ -153,9 +153,11 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 | 파일 | 역할 |
 |---|---|
 | `PenOverlay/PenInput.cs` | 입력 스레드, Raw Input 등록, 표준 HID·와콤 벤더 리포트 해석, 타블렛 이름(`TabletInfo`), 로그 |
-| `PenOverlay/Overlay.cs` | 진입점, 트레이, 오버레이(`Overlay`: 그리기 스레드, 필터, 펜 그리기), `--bench`, `--stats` |
+| `PenOverlay/Program.cs` | 진입점, Avalonia 앱, 트레이 아이콘·메뉴 |
+| `PenOverlay/PenDrawing.cs` | 펜 그리기(`PenPainter.Paint`, SkiaSharp)와 펜 모양(`PenShape`). 플랫폼 공통: 오버레이와 미리보기가 같이 쓰고, Mac 오버레이도 이것을 쓴다 |
+| `PenOverlay/Overlay.cs` | Windows 오버레이(`Overlay`: 레이어드 창, 그리기 스레드, 필터, 커서 예측), `--snapshot`, `--bench`, `--stats` |
 | `PenOverlay/Settings.cs` | 설정 저장·불러오기 |
-| `PenOverlay/SettingsWindow.cs` | 설정 창(Figma 디자인), 미리보기, 숫자 입력 칸 |
+| `PenOverlay/SettingsWindow.cs` | 설정 창(Avalonia, Figma 디자인), 미리보기, 숫자 입력 칸 |
 
 `PenState`는 입력 스레드가 쓰고 UI 스레드가 읽는다. 잠금 없이 개별 필드를 읽으므로, 여러 필드가 한 시점의 값이어야 하는 로직을 추가할 때는 주의할 것.
 
@@ -164,7 +166,7 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - 레포는 비공개이며 `main`에 직접 커밋한다(사용자 선택).
 - UI 문자열은 영어. 코드 주석도 영어.
 - `bin/`, `obj/`, `dist/`, `*.log`는 커밋하지 않는다. `settings.json`과 로그는 실행 파일 옆에 생긴다.
-- 배포용 실행 파일은 README의 `dotnet publish` 명령으로 `dist/`에 만든다. .NET 9 데스크톱 런타임이 필요하다(자체 포함 빌드 아님).
+- 배포용 실행 파일은 README의 `dotnet publish` 명령으로 `dist/`에 만든다. .NET 9 런타임이 필요하다(자체 포함 빌드 아님). SkiaSharp·HarfBuzz 네이티브 DLL은 exe 안에 들어가 첫 실행 때 풀린다(`IncludeNativeLibrariesForSelfExtract`). publish가 같이 내놓는 `libSkiaSharp.pdb` 등(약 100MB)은 디버그용이라 지워도 된다.
 
 ## 10. 다음에 할 만한 일
 
@@ -177,14 +179,15 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 ## 설정 창 (2026-12-14)
 
 - Figma "Settings window / Mono dark"(파일 i7x7t0GamKusqDQpoBHb2q, 노드 3:115) 디자인을 따른다(`SettingsWindow.cs`). 사용자는 Figma를 먼저 고치고, 앱 반영은 요청할 때만 한다.
-- 창: 폭 900, 여백 위아래 24·좌우 30, 모서리 8, 테두리 없는 투명 WPF 창. 왼쪽 칸 360(PREVIEW, PEN STATUS), 간격 40, 오른쪽 칸 438(슬라이더, DISPLAY). 구역 사이는 1px 가로선.
+- 창: 폭 900, 여백 위아래 24·좌우 30, 모서리 8, 테두리 없는 투명 Avalonia 창(`WindowDecorations.None`, `TransparencyLevelHint = Transparent`). 왼쪽 칸 360(PREVIEW, PEN STATUS), 간격 40, 오른쪽 칸 438(슬라이더, DISPLAY). 구역 사이는 1px 가로선.
 - 색: 배경 #141414, 글자 #F4F4F4, 선 #333333, 흐린 글자 #7A7A7A(최솟값·최댓값, ⓘ 아이콘만), 창 테두리 #262626, 오류 #E8544A.
-- 글자: SUIT 12(라벨), 13(버튼·상태 값), 16(창 제목). 숫자는 JetBrains Mono 13, 범위는 11. 글꼴은 앱에 포함하지 않았다(없으면 Segoe UI, Consolas). Figma의 자간 +4%는 WPF에 해당 기능이 없어 빠져 있다.
+- 글자: SUIT 12(라벨), 13(버튼·상태 값), 16(창 제목). 숫자는 JetBrains Mono 13, 범위는 11. 글꼴은 앱에 포함하지 않았다(없으면 Windows는 Segoe UI·Consolas, Mac은 Apple SD Gothic Neo·Menlo). Figma의 자간 +4%는 `TextBlock.LetterSpacing`, 줄 높이는 `LineHeight`로 맞춘다. (WPF 시절에는 자간 기능이 없어 글자를 한 자씩 그리는 컨트롤을 만들었고, 거기서 W·A 간격 버그가 났었다.)
 - 슬라이더: 1px 선과 12px 손잡이, 오른쪽에 숫자 칸(86px), 선 아래에 최솟값·최댓값. 숫자 칸은 더블클릭해야 테두리가 생기며 입력된다. Enter·칸 밖 클릭은 적용, Esc는 취소, ↑↓는 한 단계(Shift는 10단계). 범위 밖 값은 최솟값·최댓값으로 맞추고 0.7초 동안 빨간 테두리를 보인다.
-- PREVIEW: 오버레이와 같은 그리기 함수(`Overlay.Paint`)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
+- PREVIEW: 오버레이와 같은 그리기 함수(`PenPainter.Paint`, `WriteableBitmap` 메모리에 Skia로 직접 그림)로 그리므로 실제 펜 모양과 같다. 길이는 150 × Pen size(최대 230px). 펜 신호가 끊기면(유지 시간 기준) 기본 자세 X 20°, Y -10°로 돌아간다. 약 30fps, 값이 바뀔 때만 다시 그린다.
 - PEN STATUS 오른쪽: 연결된 타블렛 이름(HID 제품 문자열, `TabletInfo.Find`). 마지막으로 펜 리포트를 보낸 장치 → 와콤 디지타이저 → 아무 펜 디지타이저 순으로 찾고, 없으면 NO CONNECTION. 2초마다 다시 찾는다. 이 PC에서는 "Wacom Intuos Pro M"으로 읽혔다.
 - 창은 컨트롤이 아닌 빈 곳 아무 데나 끌어서 옮긴다. 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit.
 - `--uisnapshot <png>`: 설정 창을 화면 오른쪽 위에 약 1.5초 띄워 실시간 갱신을 돌린 뒤 PNG로 저장하고 끝낸다. 진단용 환경 변수: `GHOSTPEN_FAKEPEN=1`(가짜 펜이 기울기를 바꾸며 떠 있음), `GHOSTPEN_RESET=1`(RESET과 같은 재구성), `GHOSTPEN_WITHOVERLAY=1`(오버레이도 실행), `GHOSTPEN_DEBUG=1`(미리보기 렌더를 로그에 남김).
-- 실제로 떠 있는 창을 확인하려면 `PrintWindow`(PW_RENDERFULLCONTENT)로 제목이 "Ghost Pen"인 창을 캡처하면 된다. 겪은 문제: RESET 뒤 미리보기가 사라졌다(새로 만든 Image에 비트맵을 다시 연결하지 않았음). 창 끌기가 안 됐다(ScrollViewer가 마우스 누름을 먹음, 그래서 Preview 이벤트에서 처리하고 Cursor가 지정된 컨트롤은 건너뜀).
+- 겪은 문제(WPF 시절, Avalonia에서도 같은 방식으로 막아 둠): RESET 뒤 미리보기가 사라졌다(새로 만든 Image에 비트맵을 다시 연결하지 않았음). 창 끌기가 안 됐다(ScrollViewer가 마우스 누름을 먹음). 그래서 창 끌기는 터널링 단계의 PointerPressed에서 처리하고, Cursor가 지정된 컨트롤(모든 조작 요소)은 건너뛴 뒤 `BeginMoveDrag`.
+- Avalonia 쪽 유의점: 클래스 이름 `Theme`은 `StyledElement.Theme` 속성과 부딪혀서 `Ui`로 했다. Fluent 테마의 TextBox는 호버·포커스 때 배경과 테두리를 그리므로 `TextControl*` 리소스를 투명으로 덮어썼다. Avalonia API는 기억 말고 설치된 12.2.1 패키지의 XML 문서로 확인할 것(11과 다름: 예를 들어 `SystemDecorations`는 없어지고 `WindowDecorations`가 됐고, `FocusManager.ClearFocus`가 없다).
 - Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
 - PowerShell 5.1에서 `Get-Content`/`Set-Content`로 소스를 고치면 `°`가 `째`로 깨진다. 소스 편집은 UTF-8로 읽고 쓰는 도구로 할 것.

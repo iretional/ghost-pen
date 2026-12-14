@@ -17,7 +17,7 @@
 dotnet run --project PenOverlay -c Release
 ```
 
-단일 실행 파일로 만들려면(`dist/PenOverlay.exe`, .NET 9 데스크톱 런타임 필요):
+단일 실행 파일로 만들려면(`dist/PenOverlay.exe`, .NET 9 런타임 필요. WPF를 안 쓰므로 데스크톱 런타임은 필요 없다):
 
 ```powershell
 dotnet publish PenOverlay -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist

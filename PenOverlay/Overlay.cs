@@ -1,68 +1,22 @@
 using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Threading;
+using SkiaSharp;
 
 namespace PenOverlay;
 
-static class Program
-{
-    [STAThread]
-    static void Main(string[] args)
-    {
-        bool bench = Array.IndexOf(args, "--bench") >= 0;
-        Stats.On = bench || Array.IndexOf(args, "--stats") >= 0;
-        Log.Reset();
-        Settings.Load();
-        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
-        app.DispatcherUnhandledException += (_, e) => Log.Write("Unhandled: " + e.Exception);
-
-        int uiSnap = Array.IndexOf(args, "--uisnapshot"); // --uisnapshot <file.png>: render the settings window and exit
-        if (uiSnap >= 0 && uiSnap + 1 < args.Length)
-        {
-            if (Environment.GetEnvironmentVariable("GHOSTPEN_WITHOVERLAY") == "1") new Overlay(false).Start();
-            SettingsWindow.Snapshot(args[uiSnap + 1]); return;
-        }
-
-        var settingsWindow = new SettingsWindow();
-        void ShowSettings() { settingsWindow.Show(); settingsWindow.WindowState = System.Windows.WindowState.Normal; settingsWindow.Activate(); }
-
-        using var tray = new System.Windows.Forms.NotifyIcon
-        {
-            Icon = SystemIcons.Application,
-            Text = "Pen Overlay",
-            Visible = true,
-        };
-        var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("Settings…", null, (_, _) => ShowSettings());
-        menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
-        tray.ContextMenuStrip = menu;
-        tray.DoubleClick += (_, _) => ShowSettings();
-
-        int snap = Array.IndexOf(args, "--snapshot"); // --snapshot <file.png>: render sample poses and exit
-        if (snap >= 0 && snap + 1 < args.Length) { new Overlay(false).Snapshot(args[snap + 1]); return; }
-
-        new Overlay(bench).Start();
-        if (!bench) ShowSettings();
-        app.Run();
-        Settings.Save();
-    }
-}
-
 /// <summary>
-/// The virtual pen: a transparent, topmost, click-through layered window drawn on its own thread.
+/// The virtual pen on Windows: a transparent, topmost, click-through layered window drawn on its own thread.
 ///
-/// Each frame the pen is drawn (GDI+) into an off-screen buffer and handed to the window with one
+/// Each frame the pen is drawn (SkiaSharp, straight into a DIB section) and handed to the window with one
 /// UpdateLayeredWindow call that sets position, size and pixels together. Only the pen's bounding
 /// box is sent, and because position and picture change atomically the tip cannot wobble against
-/// the cursor. (The earlier WPF window had to re-render a 1300 px square through WPF's render
-/// thread and dropped frames; moving it and redrawing it were also two separate, unsynchronised steps.)
+/// the cursor.
 /// </summary>
 sealed unsafe class Overlay
 {
     // Base dimensions in pixels at scale 1.0 and 96 dpi.
-    const double PenLength = 300;
+    public const double PenLength = 300;
     const int TimeoutMs = 250; // treat the pen as gone if no report for this long
 
     readonly PenInput _input = new();
@@ -71,11 +25,13 @@ sealed unsafe class Overlay
     readonly AutoResetEvent _wake = new(false);
     volatile bool _dirty = true;
 
+    /// <summary>Called on the render thread when --bench has finished.</summary>
+    public Action? BenchDone;
+
     IntPtr _hwnd, _memDc, _dib, _oldBmp, _bits;
     int _side;                 // buffer is _side x _side pixels, tip at its centre
-    Bitmap? _bmp;
-    Graphics? _g;
-    Rectangle _drawn;          // what the buffer currently holds
+    SKSurface? _surface;
+    SKRectI _drawn;            // what the buffer currently holds
     bool _shown;
     double _dpi = 1;
 
@@ -186,24 +142,18 @@ sealed unsafe class Overlay
 
     // ---- drawing -----------------------------------------------------------------------------
 
-    static readonly Color Body = Color.FromArgb(255, 45, 48, 54), BodyEraser = Color.FromArgb(255, 200, 110, 120),
-        Cap = Color.FromArgb(255, 84, 88, 98), CapEraser = Color.FromArgb(255, 225, 150, 158),
-        Outline = Color.FromArgb(220, 245, 245, 245), Shadow = Color.FromArgb(70, 0, 0, 0), Accent = Color.FromArgb(240, 60, 160, 255);
-
     void EnsureBuffer(int side)
     {
-        if (side == _side && _g != null) return;
-        _g?.Dispose(); _bmp?.Dispose();
+        if (side == _side && _surface != null) return;
+        _surface?.Dispose();
         if (_dib != IntPtr.Zero) { SelectObject(_memDc, _oldBmp); DeleteObject(_dib); }
         var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = side, biHeight = -side, biPlanes = 1, biBitCount = 32 };
         _dib = CreateDIBSection(_memDc, ref bi, 0, out _bits, IntPtr.Zero, 0);
         _oldBmp = SelectObject(_memDc, _dib);
-        _bmp = new Bitmap(side, side, side * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, _bits);
-        _g = Graphics.FromImage(_bmp);
-        _g.SmoothingMode = SmoothingMode.AntiAlias;
-        _g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // The DIB is top-down, premultiplied BGRA: exactly what UpdateLayeredWindow wants.
+        _surface = SKSurface.Create(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul), _bits, side * 4);
         _side = side;
-        _drawn = new Rectangle(0, 0, side, side);
+        _drawn = new SKRectI(0, 0, side, side);
         new Span<byte>((void*)_bits, side * side * 4).Clear();
     }
 
@@ -218,9 +168,9 @@ sealed unsafe class Overlay
         if (!GetCursorPos(out POINT p)) return;
         Lead(ref p);
         int c = _side / 2;
-        var dst = new POINT { X = p.X + _drawn.X - c, Y = p.Y + _drawn.Y - c };
+        var dst = new POINT { X = p.X + _drawn.Left - c, Y = p.Y + _drawn.Top - c };
         var size = new SIZE { cx = _drawn.Width, cy = _drawn.Height };
-        var src = new POINT { X = _drawn.X, Y = _drawn.Y };
+        var src = new POINT { X = _drawn.Left, Y = _drawn.Top };
         var blend = new BLENDFUNCTION
         {
             BlendOp = 0, SourceConstantAlpha = (byte)Math.Round(255 * _alpha * Math.Clamp(cfg.Opacity, 0, 1)), AlphaFormat = 1,
@@ -236,95 +186,32 @@ sealed unsafe class Overlay
         _dirty = false;
         (_dTx, _dTy, _dPressure, _dLift, _dEraser) = (_tx, _ty, _pressure, _lift, _s.Eraser);
         Stats.Redraws++;
-        var g = _g!;
+        var g = _surface!.Canvas;
 
-        // Pen axis in tablet space (x right, y toward user, z up), from tip to tail.
+        // Bounding box of everything drawn this frame (same projection as PenPainter.Paint).
         double ax = Math.Tan(Math.Clamp(_tx, -80, 80) * Math.PI / 180);
         double ay = Math.Tan(Math.Clamp(_ty, -80, 80) * Math.PI / 180);
         double n = Math.Sqrt(ax * ax + ay * ay + 1);
         double dx = ax / n, dy = ay / n, dz = 1 / n;
-        // Oblique projection: looking down at the surface from the camera elevation.
-        double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
-        double axX = dx * len, axY = (dy * Math.Sin(el) - dz * Math.Cos(el)) * len;   // tip -> tail on screen
-        double grX = dx * len, grY = dy * Math.Sin(el) * len;                         // shadow = footprint
-
-        float c = _side / 2f;
-        var tip = new PointF(c, c);
-        var penTip = new PointF(c, c - (float)_lift);
-        var tail = new PointF(penTip.X + (float)axX, penTip.Y + (float)axY);
-        float off = (float)(3 * scale);
-        var shadowEnd = new PointF(c + (float)grX + off, c + (float)grY + off);
-
-        // Bounding box of everything drawn this frame.
-        float minX = Math.Min(Math.Min(tip.X, tail.X), shadowEnd.X), maxX = Math.Max(Math.Max(tip.X, tail.X), shadowEnd.X);
-        float minY = Math.Min(Math.Min(penTip.Y, tail.Y), Math.Min(tip.Y, shadowEnd.Y)), maxY = Math.Max(Math.Max(tip.Y, tail.Y), shadowEnd.Y);
-        var box = Rectangle.FromLTRB((int)Math.Floor(minX - margin), (int)Math.Floor(minY - margin),
-                                     (int)Math.Ceiling(maxX + margin), (int)Math.Ceiling(maxY + margin));
-        box.Intersect(new Rectangle(0, 0, _side, _side));
-
-        g.ResetClip();
-        g.SetClip(Rectangle.Union(_drawn, box));
-        g.Clear(Color.Transparent);
-        g.SetClip(box);
-        _drawn = box;
-
-        Paint(g, c, c, _tx, _ty, _pressure, _lift, _s.Eraser, cfg, scale, len, _dpi);
-        g.Flush();
-    }
-
-    /// <summary>
-    /// Draws the pen with its tip at (cx, cy): shadow, body, end face and pressure ring. Shared by the
-    /// overlay and the settings window's preview.
-    /// </summary>
-    public static void Paint(Graphics g, float cx, float cy, double tiltX, double tiltY, double pressure, double lift, bool eraser,
-        Settings cfg, double scale, double len, double dpi)
-    {
-        double ax = Math.Tan(Math.Clamp(tiltX, -80, 80) * Math.PI / 180);
-        double ay = Math.Tan(Math.Clamp(tiltY, -80, 80) * Math.PI / 180);
-        double n = Math.Sqrt(ax * ax + ay * ay + 1);
-        double dx = ax / n, dy = ay / n, dz = 1 / n;
         double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
         double axX = dx * len, axY = (dy * Math.Sin(el) - dz * Math.Cos(el)) * len;
-        double grX = dx * len;
-        var penTip = new PointF(cx, cy - (float)lift);
-        float off = (float)(3 * scale);
-        // Fake 3D: the silhouette is the profile of a solid of revolution. Seen at an angle, each
-        // circular cross-section becomes an ellipse, so an upright pen looks like a short, full-bodied
-        // pen with its end face showing, not like a squashed picture.
-        double towardCamera = dy * Math.Cos(el) + dz * Math.Sin(el); // axis . view direction
-        if (cfg.ShowShadow)
-        {
-            // Shadow: the same solid lit from straight above, lying on the surface, then seen from the camera.
-            using var shadow = PenShape.Solid(grX, dy * len, len, dz, out _);
-            using var sm = new Matrix(1, 0, 0, (float)Math.Sin(el), cx + off, cy + off);
-            shadow.Transform(sm);
-            using var sb = new SolidBrush(Shadow);
-            g.FillPath(sb, shadow);
-        }
-        using (var pen = PenShape.Solid(axX, axY, len, Math.Abs(towardCamera), out GraphicsPath cap))
-        using (cap)
-        using (var place = new Matrix(1, 0, 0, 1, penTip.X, penTip.Y))
-        using (var bodyBrush = new SolidBrush(eraser ? BodyEraser : Body))
-        using (var capBrush = new SolidBrush(eraser ? CapEraser : Cap))
-        using (var edge = new Pen(Outline, (float)Math.Max(3, 2.4 * scale)) { LineJoin = LineJoin.Round })
-        using (var thin = new Pen(Outline, (float)Math.Max(1, 0.6 * scale)))
-        {
-            pen.Transform(place); cap.Transform(place);
-            g.DrawPath(edge, pen);
-            g.FillPath(bodyBrush, pen);
-            if (towardCamera > 0.02) { g.FillPath(capBrush, cap); g.DrawPath(thin, cap); } // end face of the tail
-        }
+        double grX = dx * len, grY = dy * Math.Sin(el) * len;
+        float c = _side / 2f, off = (float)(3 * scale);
+        float penTipY = c - (float)_lift, tailX = c + (float)axX, tailY = penTipY + (float)axY;
+        float shX = c + (float)grX + off, shY = c + (float)grY + off;
+        float minX = Math.Min(Math.Min(c, tailX), shX), maxX = Math.Max(Math.Max(c, tailX), shX);
+        float minY = Math.Min(Math.Min(penTipY, tailY), Math.Min(c, shY)), maxY = Math.Max(Math.Max(c, tailY), shY);
+        var box = new SKRectI((int)Math.Floor(minX - margin), (int)Math.Floor(minY - margin), (int)Math.Ceiling(maxX + margin), (int)Math.Ceiling(maxY + margin));
+        box = new SKRectI(Math.Max(box.Left, 0), Math.Max(box.Top, 0), Math.Min(box.Right, _side), Math.Min(box.Bottom, _side));
 
-        // Contact / pressure indicator.
-        using var accentBrush = new SolidBrush(Accent);
-        if (cfg.ShowPressureRing && pressure > 0.005)
-        {
-            float r = (float)((4 + pressure * 18) * scale), ry = (float)(r * Math.Sin(el));
-            using var ring = new Pen(Accent, 2);
-            g.DrawEllipse(ring, cx - r, cy - ry, 2 * r, 2 * ry);
-        }
-        float d = (float)(2 * dpi);
-        g.FillEllipse(accentBrush, cx - d, cy - d, 2 * d, 2 * d);
+        // Clear what the last frame drew plus the new area, then draw clipped to the new area.
+        var union = new SKRectI(Math.Min(_drawn.Left, box.Left), Math.Min(_drawn.Top, box.Top), Math.Max(_drawn.Right, box.Right), Math.Max(_drawn.Bottom, box.Bottom));
+        g.Save(); g.ClipRect(SKRect.Create(union.Left, union.Top, union.Width, union.Height)); g.Clear(SKColors.Transparent); g.Restore();
+        g.Save(); g.ClipRect(SKRect.Create(box.Left, box.Top, box.Width, box.Height));
+        _drawn = box;
+        PenPainter.Paint(g, c, c, _tx, _ty, _pressure, _lift, _s.Eraser, cfg, scale, len, _dpi);
+        g.Restore();
+        g.Flush();
     }
 
     // ---- cursor lead -------------------------------------------------------------------------
@@ -359,18 +246,21 @@ sealed unsafe class Overlay
         double scale = cfg.Scale * _dpi, len = PenLength * scale, margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
         EnsureBuffer((int)Math.Ceiling(2 * (len + margin + 3 * scale)));
         (double, double)[] poses = { (0, 0), (20, 0), (45, 0), (60, 0), (-40, 0), (0, 40), (0, -40), (35, 35), (-35, -35), (60, -30) };
-        using var sheet = new Bitmap(_side / 2 * poses.Length, _side);
-        using (var sg = Graphics.FromImage(sheet))
+        using var sheet = new SKBitmap(_side / 2 * poses.Length, _side);
+        using (var sg = new SKCanvas(sheet))
         {
-            sg.Clear(Color.FromArgb(150, 160, 150));
+            sg.Clear(new SKColor(150, 160, 150));
             for (int i = 0; i < poses.Length; i++)
             {
                 (_tx, _ty) = poses[i]; _pressure = i % 2 == 0 ? 0.6 : 0;
                 Draw(cfg, scale, len, margin);
-                sg.DrawImage(_bmp!, i * _side / 2 - _side / 4, 0);
+                using var img = _surface!.Snapshot();
+                sg.DrawImage(img, i * _side / 2 - _side / 4, 0);
             }
         }
-        sheet.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        using var data = sheet.Encode(SKEncodedImageFormat.Png, 100);
+        using var fs = System.IO.File.Create(file);
+        data.SaveTo(fs);
     }
 
     // ---- bench -------------------------------------------------------------------------------
@@ -391,7 +281,7 @@ sealed unsafe class Overlay
         if (t < 8) return false;
         double dt = t - _benchT0, cpu = (cpuNow - _benchCpu0).TotalSeconds / dt * 100;
         Log.Write($"bench: {(_benchFrames - 1) / dt:F1} fps, {cpu:F1}% of one core, buffer {_side} px, scale {Settings.Current.Scale:F1}");
-        System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => System.Windows.Application.Current.Shutdown()));
+        BenchDone?.Invoke();
         return true;
     }
 
@@ -427,151 +317,6 @@ sealed unsafe class Overlay
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
-}
-
-/// <summary>
-/// The pen silhouette, from the built-in Assets/pen.svg (one path, tip at the bottom centre, pen pointing
-/// straight up; only M L H V C S Z commands are understood).
-/// </summary>
-static class PenShape
-{
-    static PenShape() { using var unit = Load(); }
-
-    /// <summary>Half the pen's width as a fraction of its length.</summary>
-    public static double HalfWidth { get; private set; }
-
-    const int Slices = 64;
-    static float[] _radius = Array.Empty<float>(); // profile: radius at each slice, in units of the length
-
-    /// <summary>
-    /// Outline of the pen as a solid of revolution, tip at the origin. (ax, ay) is the projected axis
-    /// (tip to tail, pixels), <paramref name="len"/> the true length, and <paramref name="k"/> = |axis . view
-    /// direction|: 0 seen from the side, 1 seen end-on. The result is the union (winding fill) of the
-    /// projected cross-sections; <paramref name="cap"/> is the tail's end face.
-    /// </summary>
-    public static GraphicsPath Solid(double ax, double ay, double len, double k, out GraphicsPath cap)
-    {
-        double l = Math.Sqrt(ax * ax + ay * ay);
-        double ux = l > 1e-6 ? ax / l : 0, uy = l > 1e-6 ? ay / l : -1;
-        var path = new GraphicsPath(FillMode.Winding);
-        // Local frame: x across the pen, y along the projected axis. Slice i is an ellipse centred on
-        // (0, cy[i]) with radii (rx[i], ry[i]). Their union is symmetric and has one half-width per
-        // height, so trace that directly as a single polygon instead of drawing every ellipse:
-        // halfWidth(y) = max over slices of rx * sqrt(1 - ((y - cy) / ry)^2).
-        Span<float> cy = stackalloc float[Slices + 1], rx = stackalloc float[Slices + 1], ry = stackalloc float[Slices + 1];
-        float lo = 0, hi = (float)l;
-        for (int i = 0; i <= Slices; i++)
-        {
-            cy[i] = (float)(l * i / Slices); rx[i] = (float)(_radius[i] * len); ry[i] = (float)Math.Max(rx[i] * k, 0.05);
-            lo = Math.Min(lo, cy[i] - ry[i]); hi = Math.Max(hi, cy[i] + ry[i]);
-        }
-        const int Rows = 72;
-        var side = new PointF[2 * (Rows + 1)];
-        for (int j = 0; j <= Rows; j++)
-        {
-            // Cosine spacing: more rows near both ends, where the outline turns fastest.
-            float y = lo + (hi - lo) * (float)((1 - Math.Cos(Math.PI * j / Rows)) / 2), w = 0;
-            for (int i = 0; i <= Slices; i++)
-            {
-                float t = (y - cy[i]) / ry[i];
-                if (t > -1 && t < 1) w = Math.Max(w, rx[i] * MathF.Sqrt(1 - t * t));
-            }
-            // Between slices the thin ellipses of a side-on view leave dips; the straight profile fills them.
-            if (l > 0.5 && y >= 0 && y <= l)
-            {
-                float f = (float)(y / l * Slices); int i0 = Math.Min((int)f, Slices - 1);
-                w = Math.Max(w, rx[i0] + (rx[i0 + 1] - rx[i0]) * (f - i0));
-            }
-            side[j] = new PointF(w, y);
-            side[side.Length - 1 - j] = new PointF(-w, y);
-        }
-        path.AddPolygon(side);
-        cap = new GraphicsPath();
-        float cr = (float)(_radius[Slices] * len), cry = (float)Math.Max(cr * k, 0.01);
-        cap.AddEllipse(-cr, (float)l - cry, 2 * cr, 2 * cry);
-        using var m = new Matrix((float)-uy, (float)ux, (float)ux, (float)uy, 0, 0);
-        path.Transform(m); cap.Transform(m);
-        return path;
-    }
-
-    static GraphicsPath Load()
-    {
-        using var res = typeof(PenShape).Assembly.GetManifestResourceStream("PenOverlay.Assets.pen.svg")!;
-        using var reader = new System.IO.StreamReader(res);
-        return Parse(reader.ReadToEnd());
-    }
-
-    static GraphicsPath Parse(string svg)
-    {
-        var dm = System.Text.RegularExpressions.Regex.Match(svg, "<path[^>]*?\\sd=\"([^\"]+)\"");
-        if (!dm.Success) throw new FormatException("no <path d=...> found");
-        var path = new GraphicsPath(FillMode.Winding);
-        var tokens = System.Text.RegularExpressions.Regex.Matches(dm.Groups[1].Value,
-            "[A-Za-z]|[-+]?(?:\\d*\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?");
-        int i = 0;
-        char cmd = ' ';
-        float cx = 0, cy = 0, sx = 0, sy = 0, lx = 0, ly = 0; // current point, subpath start, last control point
-        bool lastCurve = false;
-        float Num() => float.Parse(tokens[i++].Value, System.Globalization.CultureInfo.InvariantCulture);
-        while (i < tokens.Count)
-        {
-            if (char.IsLetter(tokens[i].Value[0])) cmd = tokens[i++].Value[0];
-            bool rel = char.IsLower(cmd);
-            float ox = rel ? cx : 0, oy = rel ? cy : 0;
-            bool curve = false;
-            switch (char.ToUpperInvariant(cmd))
-            {
-                case 'M': cx = ox + Num(); cy = oy + Num(); sx = cx; sy = cy; path.StartFigure(); cmd = rel ? 'l' : 'L'; break;
-                case 'L': { float x = ox + Num(), y = oy + Num(); path.AddLine(cx, cy, x, y); cx = x; cy = y; break; }
-                case 'H': { float x = ox + Num(); path.AddLine(cx, cy, x, cy); cx = x; break; }
-                case 'V': { float y = oy + Num(); path.AddLine(cx, cy, cx, y); cy = y; break; }
-                case 'C':
-                case 'S':
-                {
-                    float x1, y1;
-                    if (char.ToUpperInvariant(cmd) == 'C') { x1 = ox + Num(); y1 = oy + Num(); }
-                    else { x1 = lastCurve ? 2 * cx - lx : cx; y1 = lastCurve ? 2 * cy - ly : cy; }
-                    float x2 = ox + Num(), y2 = oy + Num(), x = ox + Num(), y = oy + Num();
-                    path.AddBezier(cx, cy, x1, y1, x2, y2, x, y);
-                    lx = x2; ly = y2; cx = x; cy = y; curve = true;
-                    break;
-                }
-                case 'Z': path.CloseFigure(); cx = sx; cy = sy; break;
-                default: throw new FormatException("unsupported path command '" + cmd + "'");
-            }
-            lastCurve = curve;
-        }
-        path.CloseAllFigures();
-
-        // Normalise: tip (bottom centre) at the origin, tail at y = 1, x in units of the length.
-        var b = path.GetBounds();
-        if (b.Height <= 0) throw new FormatException("empty path");
-        using var m = new Matrix(1 / b.Height, 0, 0, -1 / b.Height, -(b.Left + b.Width / 2) / b.Height, b.Bottom / b.Height);
-        path.Transform(m);
-        HalfWidth = b.Width / 2 / b.Height;
-
-        // Radius profile: half the silhouette's width at each height.
-        using var flat = (GraphicsPath)path.Clone();
-        flat.Flatten(null, 0.0005f);
-        var pts = flat.PathPoints;
-        var radius = new float[Slices + 1];
-        for (int s = 0; s <= Slices; s++)
-        {
-            float y = Math.Clamp((float)s / Slices, 0.0005f, 0.9995f), min = 0, max = 0;
-            for (int j = 0; j < pts.Length; j++)
-            {
-                PointF p = pts[j], q = pts[(j + 1) % pts.Length];
-                if ((p.Y - y) * (q.Y - y) > 0 || p.Y == q.Y) continue;
-                float x = p.X + (q.X - p.X) * (y - p.Y) / (q.Y - p.Y);
-                min = Math.Min(min, x); max = Math.Max(max, x);
-            }
-            radius[s] = (max - min) / 2;
-        }
-        radius[0] = 0;
-        _radius = radius;
-        Log.Write($"Pen shape: half width {HalfWidth:F4} of length, tail radius {radius[Slices]:F4}, mid {radius[Slices / 2]:F4}, points {pts.Length}");
-        return path;
-    }
 }
 
 /// <summary>--stats / --bench: once a second, log frame pacing, redraws, pen reports and tilt changes.</summary>
