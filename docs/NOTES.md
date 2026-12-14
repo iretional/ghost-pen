@@ -172,3 +172,11 @@ Wintab은 패킷을 한 컨텍스트에만 전달한다. 오버레이가 Wintab 
 - Windows 시작 시 자동 실행, 전용 아이콘
 - 여러 모니터·서로 다른 배율에서의 동작 확인
 - 부하를 더 줄여야 하면 네이티브 렌더러 (6.3)
+
+## 설정 창 (2026-12-14)
+
+- Figma "Settings window / Mono dark" 디자인을 시험 적용했다(SettingsWindow.cs). 테두리 없는 투명 WPF 창, 슬라이더는 직접 그린 PillSlider, 아이콘은 Figma 아이콘과 같은 16px 패스.
+- 글꼴: SUIT(설치돼 있어야 함, 없으면 Segoe UI), 숫자는 JetBrains Mono(없으면 Consolas). 아직 앱에 포함하지 않았다.
+- 창 닫기(X)는 최소화, 앱 종료는 트레이 메뉴 Quit. 머리글을 끌어 창을 옮긴다.
+- `--uisnapshot <png>`: 설정 창을 화면에 띄우지 않고 PNG로 렌더한다. 모양 확인용.
+- Hover lift height 슬라이더는 디자인대로 뺐다(설정값 `HoverLift`는 남아 있고 기본 0).
