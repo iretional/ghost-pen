@@ -17,7 +17,7 @@ static class Program
         app.DispatcherUnhandledException += (_, e) => Log.Write("Unhandled: " + e.Exception);
 
         var settingsWindow = new SettingsWindow();
-        void ShowSettings() { settingsWindow.Show(); settingsWindow.Activate(); }
+        void ShowSettings() { settingsWindow.Show(); settingsWindow.WindowState = WindowState.Normal; settingsWindow.Activate(); }
 
         using var tray = new System.Windows.Forms.NotifyIcon
         {

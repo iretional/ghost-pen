@@ -64,7 +64,7 @@ sealed class SettingsWindow : Window
         Closing += (_, e) =>
         {
             Settings.Save();
-            e.Cancel = true; Hide(); // closing just hides to the tray (ignored on app shutdown)
+            e.Cancel = true; WindowState = WindowState.Minimized; // closing just minimizes to the taskbar (ignored on app shutdown)
         };
     }
 
@@ -85,10 +85,15 @@ sealed class SettingsWindow : Window
 
         var reset = new Button { Content = "기본값으로", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         reset.Click += (_, _) => { Settings.Reset(); Build(); Settings.Save(); };
-        _panel.Children.Add(reset);
+        var quit = new Button { Content = "앱 종료", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 14, 0, 0) };
+        quit.Click += (_, _) => Application.Current.Shutdown();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(reset);
+        buttons.Children.Add(quit);
+        _panel.Children.Add(buttons);
         _panel.Children.Add(new TextBlock
         {
-            Text = "변경 사항은 바로 적용되고 자동 저장됩니다. 창을 닫아도 앱은 트레이에서 계속 실행됩니다.",
+            Text = "변경 사항은 바로 적용되고 자동 저장됩니다. 창을 닫으면 작업 표시줄로 최소화되고 앱은 계속 실행됩니다.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, Margin = new Thickness(0, 12, 0, 0),
         });
     }
