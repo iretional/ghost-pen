@@ -13,7 +13,7 @@ sealed class Settings
     public double Opacity { get; set; } = 0.75;          // 0..1
     public double Scale { get; set; } = 2.0;             // pen size multiplier
     public double CameraElevation { get; set; } = 55;    // degrees above the surface (90 = straight down)
-    public double Smoothing { get; set; } = 0.35;        // 0..1, higher = snappier
+    public double Smoothing { get; set; } = 0.92;        // 0..1, higher = snappier
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
     public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
     public bool ShowShadow { get; set; } = true;
@@ -61,6 +61,12 @@ sealed class SettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Content = _panel;
         Build();
+
+        // Save shortly after the last change, so nothing is lost if the process is killed.
+        var saveTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        saveTimer.Tick += (_, _) => { saveTimer.Stop(); Settings.Save(); };
+        Settings.Changed += () => { saveTimer.Stop(); saveTimer.Start(); };
+
         Closing += (_, e) =>
         {
             Settings.Save();
