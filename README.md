@@ -4,9 +4,7 @@ Ghost Pen draws a virtual pen on your screen, right at the cursor, that follows 
 tablet: its **tilt**, **pressure** and **hover height**. It's made for drawing tutorials, streams and screen
 recordings, so viewers can see how the pen is held, not just where the cursor goes.
 
-[![Ghost Pen demo video: drawing a cat while the virtual pen follows the real one (Vimeo)](docs/images/demo-video.jpg)](https://vimeo.com/1255079249)
-
-*Click to watch the demo on Vimeo (46 s).*
+https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
 > **Status: early preview (0.2.0).** It works well on the one tablet it was built with. I'm looking for
 > people to **test it on other tablets** and help **expand compatibility**. See [How you can help](#how-you-can-help).
