@@ -16,6 +16,8 @@ sealed class Settings
     public double Smoothing { get; set; } = 0.92;        // 0..1, higher = snappier
     public double HoverLift { get; set; } = 0;           // DIPs the pen floats while hovering (0 = on the surface)
     public double HoldMs { get; set; } = 600;            // keep showing after proximity is lost
+    public double LeadMs { get; set; } = 0;              // extrapolate the cursor this far ahead
+    public bool AlwaysShow { get; set; }                 // keep the pen visible even with the pen away
     public bool ShowShadow { get; set; } = true;
     public bool ShowPressureRing { get; set; } = true;
     public bool FlipTiltX { get; set; }
@@ -99,6 +101,8 @@ sealed class SettingsWindow : Window
         Slider("Responsiveness (lower = smoother)", 0.05, 1, s.Smoothing, v => s.Smoothing = v, v => $"{v:F2}");
         Slider("Hover lift height", 0, 100, s.HoverLift, v => s.HoverLift = v, v => $"{v:F0}");
         Slider("Hold time after signal loss", 0, 2000, s.HoldMs, v => s.HoldMs = v, v => $"{v:F0} ms");
+        Slider("Cursor lead (raise if the pen trails the cursor)", 0, 40, s.LeadMs, v => s.LeadMs = v, v => $"{v:F0} ms");
+        Check("Always show pen (also while using the mouse)", s.AlwaysShow, v => s.AlwaysShow = v);
         Check("Show shadow", s.ShowShadow, v => s.ShowShadow = v);
         Check("Show pressure ring", s.ShowPressureRing, v => s.ShowPressureRing = v);
         Check("Flip tilt left/right", s.FlipTiltX, v => s.FlipTiltX = v);

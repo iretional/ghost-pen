@@ -54,9 +54,13 @@ sealed unsafe class PenInput
     public volatile bool WakeRequested;
     public Action? Wake;
 
+    /// <summary>Called on the input thread after every in-range pen report.</summary>
+    public Action? Moved;
+
     void WakeIfNeeded()
     {
         if (WakeRequested && State.InRange) { WakeRequested = false; Wake?.Invoke(); }
+        if (State.InRange) Moved?.Invoke();
     }
 
     WndProcDelegate? _proc; // kept alive for the lifetime of the input window

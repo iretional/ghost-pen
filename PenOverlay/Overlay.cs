@@ -67,7 +67,7 @@ sealed class OverlayWindow : Window
         Left = Top = -10000;
         Content = _visual = new PenVisual(_input.State);
         ApplySize();
-        Settings.Changed += () => { ApplySize(); _visual.Dirty = true; };
+        Settings.Changed += () => { ApplySize(); _visual.Dirty = true; if (_hwnd != IntPtr.Zero) HookFrames(); };
     }
 
     // The tip stays fixed at the window centre and the pen can point any way, so the window is twice its reach.
@@ -85,6 +85,7 @@ sealed class OverlayWindow : Window
         try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; } catch { }
 
         _input.Wake = () => Dispatcher.BeginInvoke(new Action(HookFrames));
+        _input.Moved = () => { if (_visible) MoveToCursor(raise: false); }; // runs on the input thread
         _input.Start();
         HookFrames();
     }
@@ -134,26 +135,55 @@ sealed class OverlayWindow : Window
         if (_bench) BenchStep();
         if (!_visual.Step())
         {
+            _visible = false;
             if (!_bench && ++_idleFrames > 90) UnhookFrames();
             return;
         }
         _idleFrames = 0;
-        if (GetCursorPos(out POINT p) && GetWindowRect(_hwnd, out RECT r) && ActualWidth > 0)
+        _visible = true;
+        // Re-asserting topmost every frame fights with menus/tooltips; do it once a second.
+        MoveToCursor(raise: _frame++ % 60 == 0);
+    }
+
+    volatile bool _visible;
+    readonly object _moveLock = new();
+    double _vx, _vy;          // cursor velocity, px/s (smoothed)
+    int _lastX, _lastY;
+    long _lastMoveTicks;
+
+    /// <summary>
+    /// Puts the window centre (= pen tip) on the system cursor. Called once per rendered frame
+    /// and also from the input thread on every pen report, so the position DWM composes is at
+    /// most one report (~5 ms) old instead of up to a whole frame old.
+    /// </summary>
+    void MoveToCursor(bool raise)
+    {
+        if (!GetCursorPos(out POINT p) || !GetWindowRect(_hwnd, out RECT r)) return;
+        lock (_moveLock)
         {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            double dt = (now - _lastMoveTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+            if (dt >= 0.1) { _vx = _vy = 0; }
+            else if (dt > 0.001)
+            {
+                _vx += ((p.X - _lastX) / dt - _vx) * 0.4;
+                _vy += ((p.Y - _lastY) / dt - _vy) * 0.4;
+            }
+            if (dt > 0.001) { _lastX = p.X; _lastY = p.Y; _lastMoveTicks = now; }
+
+            // Optional lead: the hardware cursor is always ahead of anything composed by DWM,
+            // so extrapolate along the current velocity by a user-set number of milliseconds.
+            double lead = Math.Clamp(Settings.Current.LeadMs, 0, 60) / 1000.0;
+            int x = p.X + (int)Math.Round(_vx * lead), y = p.Y + (int)Math.Round(_vy * lead);
             int w = r.Right - r.Left, h = r.Bottom - r.Top;
-            double pxPerDip = w / ActualWidth;
-            var tip = _visual.TipOffset; // tip position relative to the window centre, DIPs
-            // Re-asserting topmost every frame fights with menus/tooltips; do it once a second.
-            bool raise = _frame++ % 60 == 0;
-            SetWindowPos(_hwnd, HWND_TOPMOST,
-                p.X - (int)Math.Round(w / 2.0 + tip.X * pxPerDip), p.Y - (int)Math.Round(h / 2.0 + tip.Y * pxPerDip), 0, 0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (raise ? 0 : SWP_NOZORDER));
+            SetWindowPos(_hwnd, HWND_TOPMOST, x - w / 2, y - h / 2, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS | (raise ? 0 : SWP_NOZORDER));
         }
     }
 
     const int GWL_EXSTYLE = -20;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
+    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
     static readonly IntPtr HWND_TOPMOST = new(-1);
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
@@ -231,7 +261,7 @@ sealed class PenVisual : FrameworkElement
         if (active) _lastActiveTick = now;
         // Near the edge of hover range the tablet drops in and out of proximity many times a
         // second; hold the pen through short dropouts and fade out slowly instead of blinking.
-        bool show = now - _lastActiveTick < Math.Max(cfg.HoldMs, 50);
+        bool show = cfg.AlwaysShow || now - _lastActiveTick < Math.Max(cfg.HoldMs, 50);
         _alpha += ((show ? 1 : 0) - _alpha) * (show ? 0.4 : 0.08);
         if (_alpha < 0.005) _alpha = 0;
         if (active)
