@@ -17,7 +17,7 @@ using Avalonia;
 namespace GhostPen;
 
 /// <summary>
-/// Settings window in the "Mono dark" style; every change is applied to the overlay immediately.
+/// Settings window in the "Mono" style, dark or light (Advanced → COLOR THEME); every change is applied to the overlay immediately.
 /// This file: the window itself, switching pages, the header, the ☰ menu and the update button.
 /// The pages are in SettingsWindow.Main.cs (with .PenStyle.cs, the select under the preview), .Shortcuts.cs, .Advanced.cs and .About.cs; shared building blocks (sections,
 /// sliders, chips) are in SettingsWindow.Parts.cs.
@@ -26,6 +26,7 @@ sealed partial class SettingsWindow : Window
 {
     const double LeftW = 360, Gap = 40, RightW = 438, PadX = 30, PadY = 24, CanvasH = 340, TipY = 250, MenuW = 222;
     readonly Border _root;
+    string _theme; // COLOR THEME the page was built with
     readonly Panel _overlay; // holds the hamburger menu above the page; a click outside the menu closes it
 
     enum Page { Main, Shortcuts, Advanced, About }
@@ -61,6 +62,8 @@ sealed partial class SettingsWindow : Window
         Background = Brushes.Transparent;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
+        _theme = Settings.Current.ColorTheme;
+        Ui.SetTheme(_theme == "light");
         var scroll = new ScrollViewer { Content = _panel, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         _root = new Border { Background = Ui.Bg, BorderBrush = Ui.Faint, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = scroll, ClipToBounds = true };
         _overlay = new Panel { IsVisible = false, Background = Brushes.Transparent, Cursor = Ui.Arrow };
@@ -92,6 +95,8 @@ sealed partial class SettingsWindow : Window
         var saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Settings.Save(); };
         Settings.Changed += () => Dispatcher.UIThread.Post(() => { saveTimer.Stop(); saveTimer.Start(); });
+        // Advanced → COLOR THEME: new colours, then the page is built again with them.
+        Settings.Changed += () => Dispatcher.UIThread.Post(() => { if (Settings.Current.ColorTheme != _theme) ApplyTheme(); });
 
         // Esc closes the menu, then leaves a sub-page, then hides the window (the app keeps running in the tray).
         // While the Shortcuts page is recording, every key press belongs to it (before Esc and Alt+F4 act).
@@ -117,6 +122,15 @@ sealed partial class SettingsWindow : Window
             // running. Quit is in the tray menu.
             e.Cancel = true; Hide();
         };
+    }
+
+    void ApplyTheme()
+    {
+        _theme = Settings.Current.ColorTheme;
+        Ui.SetTheme(_theme == "light");
+        Log.Write("Color theme: " + _theme);
+        _root.Background = Ui.Bg; _root.BorderBrush = Ui.Faint;
+        Build();
     }
 
     void ShowPage(Page page)
@@ -250,7 +264,7 @@ sealed partial class SettingsWindow : Window
         var menu = new Border
         {
             Width = MenuW, Background = Ui.Bg, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), Padding = new Thickness(6),
-            BoxShadow = BoxShadows.Parse("0 12 32 0 #99000000"), Child = items,
+            BoxShadow = Ui.MenuShadow, Child = items,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(corner.X - MenuW, corner.Y + 8, 0, 0),
         };

@@ -22,11 +22,43 @@ sealed unsafe partial class PenInput
     {
         public IntPtr Preparsed;
         public string Name = "";
+        public string Label = "";   // short name for the log, e.g. "[2] 00FF:BACC Col04"
         public bool IsDigitizer;
+        public bool Logged;         // its first pen report is in the log
         public Dictionary<ushort, ValueCap> Caps = new();
+
+        // Counted while LOG PERFORMANCE is on; written by the input thread, read and reset once a second by
+        // the overlay thread (under StatsLock).
+        public int Reports, InRange, TiltChanges;
+        public bool SawTilt;
+        public int TxMin = int.MaxValue, TxMax = int.MinValue, TyMin = int.MaxValue, TyMax = int.MinValue, LastTx, LastTy;
     }
 
     readonly Dictionary<IntPtr, Device?> _devices = new();
+    static readonly List<Device> Reporting = new(); // devices that sent at least one pen report
+    static readonly object StatsLock = new();
+
+    /// <summary>
+    /// LOG PERFORMANCE: one line per device that sent pen reports in the last second (reports, how many said
+    /// "in range", and the range of raw tilt values), then resets the counts. Null when no device reported.
+    /// Several devices at once, or tilt that never changes, show up here.
+    /// </summary>
+    public static string? DeviceStats()
+    {
+        lock (StatsLock)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var d in Reporting)
+            {
+                if (d.Reports == 0) continue;
+                string tilt = d.SawTilt ? $"raw tilt x {d.TxMin}..{d.TxMax} y {d.TyMin}..{d.TyMax}, {d.TiltChanges} changes" : "no tilt in reports";
+                sb.Append(sb.Length > 0 ? "\n" : "").Append($"   {d.Label}: {d.Reports} reports, {d.InRange} in range, {tilt}");
+                d.Reports = d.InRange = d.TiltChanges = 0;
+                d.TxMin = d.TyMin = int.MaxValue; d.TxMax = d.TyMax = int.MinValue;
+            }
+            return sb.Length > 0 ? sb.ToString() : null;
+        }
+    }
     byte[] _buf = new byte[1024];
     readonly ushort[] _usages = new ushort[32];
 
@@ -99,7 +131,7 @@ sealed unsafe partial class PenInput
             ushort page = *(ushort*)(info + 20), usage = *(ushort*)(info + 22);
             if (page != PageDigitizer) continue;
             var dev = GetDevice(d.hDevice);
-            Log.Write($"Digitizer device usage=0x{usage:X2} vid={*(uint*)(info + 8):X4} pid={*(uint*)(info + 12):X4} {dev?.Name}");
+            Log.Write($"Digitizer device {dev?.Label} usage=0x{usage:X2} vid={*(uint*)(info + 8):X4} pid={*(uint*)(info + 12):X4} {dev?.Name}");
             if (dev == null) continue;
             foreach (var kv in dev.Caps)
                 Log.Write($"   value usage 0x{kv.Key:X2}: logical {kv.Value.LogMin}..{kv.Value.LogMax}, {kv.Value.BitSize} bits");
@@ -122,12 +154,15 @@ sealed unsafe partial class PenInput
             uint sizeHid = *(uint*)(p + headerSize), n = *(uint*)(p + headerSize + 4);
             byte* data = p + headerSize + 8;
             if (dev == null) return;
-            State.DeviceHandle = hDevice;
             for (uint i = 0; i < n; i++)
             {
                 byte* r = data + i * sizeHid;
-                if (dev.IsDigitizer) ParseReport(dev, r, sizeHid);
-                else if (sizeHid >= 21 && r[0] == 0xDC && r[1] == 0x1E) ParseWacomVendor(r, sizeHid);
+                bool pen = false;
+                if (dev.IsDigitizer) pen = ParseReport(dev, r, sizeHid);
+                else if (sizeHid >= 21 && r[0] == 0xDC && r[1] == 0x1E) { ParseWacomVendor(r, sizeHid); pen = true; }
+                // Only a device that sent pen data counts as "the tablet" (TabletInfo): other reports on the
+                // same pages must not take its name.
+                if (pen) State.DeviceHandle = hDevice;
             }
         }
     }
@@ -154,11 +189,24 @@ sealed unsafe partial class PenInput
                         if ((int)GetRawInputDeviceInfo(h, RIDI_DEVICENAME, (IntPtr)np, ref nameLen) > 0)
                             dev.Name = new string(np);
                 }
+                dev.Label = LabelOf(h, dev.Name, _devices.Count + 1);
             }
             else Marshal.FreeHGlobal(pp);
         }
         _devices[h] = dev;
         return dev;
+    }
+
+    /// <summary>"[n] VID:PID ColNN": enough to tell devices apart in the log (two virtual pens can share VID:PID).</summary>
+    static string LabelOf(IntPtr h, string path, int n)
+    {
+        var info = stackalloc byte[32];
+        *(uint*)info = 32; uint size = 32;
+        string ids = (int)GetRawInputDeviceInfo(h, RIDI_DEVICEINFO, (IntPtr)info, ref size) > 0
+            ? $"{*(uint*)(info + 8):X4}:{*(uint*)(info + 12):X4}" : "?";
+        int c = path.IndexOf("&Col", StringComparison.OrdinalIgnoreCase);
+        string col = c >= 0 && c + 6 <= path.Length ? " " + path.Substring(c + 1, 5) : "";
+        return $"[{n}] {ids}{col}";
     }
 
     static void ReadValueCaps(Device dev)

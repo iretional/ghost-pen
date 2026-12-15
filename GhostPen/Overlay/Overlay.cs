@@ -115,6 +115,8 @@ sealed unsafe class Overlay
         new Span<byte>((void*)_bits, side * side * 4).Clear();
     }
 
+    int _ulwFails;
+
     void Present(bool redraw, bool raise)
     {
         var cfg = Settings.Current;
@@ -133,7 +135,11 @@ sealed unsafe class Overlay
         {
             BlendOp = 0, SourceConstantAlpha = (byte)Math.Round(255 * _m.Alpha * Math.Clamp(cfg.Opacity, 0, 1)), AlphaFormat = 1,
         };
-        UpdateLayeredWindow(_hwnd, IntPtr.Zero, ref dst, ref size, _memDc, ref src, 0, ref blend, 2);
+        if (!UpdateLayeredWindow(_hwnd, IntPtr.Zero, ref dst, ref size, _memDc, ref src, 0, ref blend, 2))
+        {
+            // Not expected; if the pen ever freezes on screen, this says whether drawing failed.
+            if (_ulwFails++ % 600 == 0) Log.Write($"UpdateLayeredWindow failed (error {Marshal.GetLastWin32Error()}), {_ulwFails} times so far");
+        }
         if (!_shown) { ShowWindow(_hwnd, SW_SHOWNOACTIVATE); _shown = true; raise = true; }
         // Re-asserting topmost every frame fights with menus/tooltips; do it once a second.
         if (raise) SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200);
@@ -247,7 +253,7 @@ sealed unsafe class Overlay
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr CreateWindowExW(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, uint key, ref BLENDFUNCTION blend, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, uint key, ref BLENDFUNCTION blend, uint flags);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);

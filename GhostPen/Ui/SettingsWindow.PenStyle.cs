@@ -47,7 +47,7 @@ sealed partial class SettingsWindow
         var list = new Border
         {
             Width = _penSelect.Bounds.Width, Background = Ui.Bg, BorderBrush = Ui.Line, BorderThickness = new Thickness(1), Padding = new Thickness(4),
-            BoxShadow = BoxShadows.Parse("0 12 32 0 #99000000"), Child = rows,
+            BoxShadow = Ui.MenuShadow, Child = rows,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(at.X, at.Y + 4, 0, 0),
         };

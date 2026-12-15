@@ -14,10 +14,35 @@ using Avalonia;
 
 namespace GhostPen;
 
-/// <summary>Colours, fonts and icons of the settings window (Figma: "Settings window / Mono dark").</summary>
+/// <summary>
+/// Colours, fonts and icons of the settings window. The colours follow Advanced → COLOR THEME (Figma: variable
+/// collection "Settings UI / Mono", modes Dark and Light); <see cref="SetTheme"/> swaps them and the window
+/// rebuilds its page, so read them when building, never keep them in a static field.
+/// </summary>
 static class Ui
 {
-    public static readonly IBrush Bg = B("#141414"), Ink = B("#F4F4F4"), Line = B("#333333"), Muted = B("#7A7A7A"), Faint = B("#262626"), Error = B("#E8544A");
+    public static IBrush Bg { get; private set; } = null!;
+    public static IBrush Ink { get; private set; } = null!;
+    public static IBrush Line { get; private set; } = null!;
+    public static IBrush Muted { get; private set; } = null!;
+    public static IBrush Faint { get; private set; } = null!;
+    /// <summary>Under the ☰ menu and the pen style list (Figma: mono/shadow).</summary>
+    public static BoxShadows MenuShadow { get; private set; }
+    public static readonly IBrush Error = B("#E8544A");
+    public static bool IsLight { get; private set; }
+
+    static Ui() => SetTheme(false);
+
+    public static void SetTheme(bool light)
+    {
+        IsLight = light;
+        Bg = B(light ? "#F4F4F4" : "#141414");
+        Ink = B(light ? "#141414" : "#F4F4F4");
+        Line = B(light ? "#CCCCCC" : "#333333");
+        Muted = B(light ? "#858585" : "#7A7A7A");
+        Faint = B(light ? "#D9D9D9" : "#262626");
+        MenuShadow = BoxShadows.Parse(light ? "0 12 32 0 #29000000" : "0 12 32 0 #99000000");
+    }
     public static readonly FontFamily Sans = new("SUIT, Segoe UI, Apple SD Gothic Neo, Helvetica Neue");
     public static readonly FontFamily Mono = new("JetBrains Mono, Consolas, Menlo");
 

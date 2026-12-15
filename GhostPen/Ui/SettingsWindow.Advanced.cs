@@ -3,7 +3,7 @@ using System;
 
 namespace GhostPen;
 
-/// <summary>The Advanced page (☰ → ADVANCED): start at sign-in, tray icon, update checks, diagnostics.</summary>
+/// <summary>The Advanced page (☰ → ADVANCED): start at sign-in, color theme, update checks, diagnostics.</summary>
 sealed partial class SettingsWindow
 {
     void BuildAdvanced()
@@ -19,12 +19,11 @@ sealed partial class SettingsWindow
             v => { s.Startup = v; StartupEntry.Apply(v); });
         AddSpaced(startup, startChips);
 
-        var tray = TextSection(right, "TRAY ICON", Os.IsMac
-            ? "Pick the icon that stands out in your menu bar. AUTO follows macOS’s light or dark mode."
-            : "Pick the icon that stands out on your taskbar. AUTO follows Windows’ light or dark mode.", top: true);
-        var trayChips = Chips();
-        Choice(trayChips, new[] { ("AUTO", "auto"), ("DARK", "dark"), ("LIGHT", "light") }, s.TrayIcon, v => s.TrayIcon = v);
-        AddSpaced(tray, trayChips);
+        var theme = TextSection(right, "COLOR THEME",
+            $"Colors of the settings window and the {(Os.IsMac ? "menu bar" : "tray")} icon. DARK is the default.", top: true);
+        var themeChips = Chips();
+        Choice(themeChips, new[] { ("DARK", "dark"), ("LIGHT", "light") }, s.ColorTheme, v => s.ColorTheme = v);
+        AddSpaced(theme, themeChips);
 
         var updates = TextSection(right, "UPDATES", "Looks for a new release on GitHub when Ghost Pen starts and once a day. It only reads the latest version number; nothing about you is sent.", top: true);
         var updChips = Chips();

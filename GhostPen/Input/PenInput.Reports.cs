@@ -40,10 +40,12 @@ sealed unsafe partial class PenInput
         if (s.ReportCount++ == 0) Log.Write("First pen report (Wacom vendor mode)");
         WakeIfNeeded();
     }
-    void ParseReport(Device dev, byte* report, uint len)
+    /// <summary>Reads one standard HID digitizer report into <see cref="State"/>; false when it held no pen data.</summary>
+    bool ParseReport(Device dev, byte* report, uint len)
     {
         var s = State;
-        bool any = false;
+        bool any = false, hasTilt = false;
+        int tx = 0, ty = 0;
 
         fixed (ushort* u = _usages)
         {
@@ -70,13 +72,15 @@ sealed unsafe partial class PenInput
             s.Pressure = pc.LogMax > 0 ? Math.Clamp(pr / (double)pc.LogMax, 0, 1) : 0;
             any = true;
         }
-        if (TryValue(dev, UsageXTilt, report, len, out int tx, out var txc) &&
-            TryValue(dev, UsageYTilt, report, len, out int ty, out var tyc))
+        if (TryValue(dev, UsageXTilt, report, len, out tx, out var txc) &&
+            TryValue(dev, UsageYTilt, report, len, out ty, out var tyc))
         {
-            s.TiltX = ToDegrees(tx, txc);
-            s.TiltY = ToDegrees(ty, tyc);
+            double ntx = ToDegrees(tx, txc), nty = ToDegrees(ty, tyc);
+            if (Stats.On && (ntx != s.TiltX || nty != s.TiltY)) Stats.TiltChanges++;
+            s.TiltX = ntx;
+            s.TiltY = nty;
             s.HasTilt = true;
-            any = true;
+            hasTilt = any = true;
         }
 
         if (any)
@@ -85,6 +89,36 @@ sealed unsafe partial class PenInput
             s.LastReportTick = Environment.TickCount64;
             if (s.ReportCount++ == 0)
                 Log.Write($"First pen report: tilt={(s.HasTilt ? $"{s.TiltX:F1},{s.TiltY:F1}" : "n/a")} pressure={s.Pressure:F2} from {dev.Name}");
+            CountReport(dev, hasTilt, tx, ty);
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// Diagnostics per device: its first pen report always goes to the log; with LOG PERFORMANCE on, reports,
+    /// "in range" and raw tilt are counted for <see cref="DeviceStats"/>. Raw values, before any scaling, so a
+    /// tablet that never sends tilt can be told apart from one whose tilt Ghost Pen reads wrongly.
+    /// </summary>
+    void CountReport(Device dev, bool hasTilt, int tx, int ty)
+    {
+        var s = State;
+        if (!dev.Logged)
+        {
+            dev.Logged = true;
+            lock (StatsLock) Reporting.Add(dev);
+            Log.Write($"Pen reports from {dev.Label}: in range {s.InRange}, tip {s.Tip}, pressure {s.Pressure:F2}, " +
+                      $"{(hasTilt ? $"raw tilt {tx},{ty}" : "no tilt in this report")} ({dev.Name})");
+        }
+        if (!Stats.On) return;
+        lock (StatsLock)
+        {
+            dev.Reports++;
+            if (s.InRange) dev.InRange++;
+            if (!hasTilt) return;
+            if (dev.SawTilt && (tx != dev.LastTx || ty != dev.LastTy)) dev.TiltChanges++;
+            dev.SawTilt = true; dev.LastTx = tx; dev.LastTy = ty;
+            dev.TxMin = Math.Min(dev.TxMin, tx); dev.TxMax = Math.Max(dev.TxMax, tx);
+            dev.TyMin = Math.Min(dev.TyMin, ty); dev.TyMax = Math.Max(dev.TyMax, ty);
         }
     }
 

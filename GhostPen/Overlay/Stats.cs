@@ -2,7 +2,8 @@ using System;
 
 namespace GhostPen;
 
-/// <summary>--stats / --bench: once a second, log frame pacing, redraws, pen reports and tilt changes.</summary>
+/// <summary>--stats / --bench / LOG PERFORMANCE: once a second, log frame pacing, redraws, pen reports and tilt changes,
+/// then one line per device that sent pen reports (PenInput.DeviceStats).</summary>
 static class Stats
 {
     public static bool On;
@@ -20,7 +21,9 @@ static class Stats
         _last = now; _frames++;
         _minTx = Math.Min(_minTx, shownTiltX); _maxTx = Math.Max(_maxTx, shownTiltX);
         if ((now - _t0) / f < 1) return;
-        Log.Write($"stats: frames {_frames}, redraws {Redraws}, max frame gap {_maxGap:F0} ms, reports {s.ReportCount - _reports0}, raw tilt changes {TiltChanges}, shown tiltX {_minTx:F1}..{_maxTx:F1}, inRange {s.InRange}");
+        Log.Write($"stats: frames {_frames}, redraws {Redraws}, max frame gap {_maxGap:F0} ms, reports {s.ReportCount - _reports0}, tilt changes {TiltChanges}, shown tiltX {_minTx:F1}..{_maxTx:F1}, inRange {s.InRange}");
+        if (OperatingSystem.IsWindows() && PenInput.DeviceStats() is string perDevice)
+            foreach (var line in perDevice.Split('\n')) Log.Write(line);
         _t0 = now; _frames = 0; Redraws = 0; TiltChanges = 0; _maxGap = 0; _reports0 = s.ReportCount; _minTx = 1e9; _maxTx = -1e9;
     }
 }

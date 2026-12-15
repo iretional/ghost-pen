@@ -25,7 +25,7 @@ sealed class Settings
     public string Startup { get; set; } = "none";     // none | settings | tray (HKCU Run entry)
     public bool CheckUpdates { get; set; } = true;      // look for a new GitHub release at start and once a day
     public bool LogPerformance { get; set; }            // write frame timing to the log once a second
-    public string TrayIcon { get; set; } = "auto";      // auto | dark | light: which tray icon to show
+    public string ColorTheme { get; set; } = "dark";    // dark | light: settings window and tray icon
 
     // Shortcuts page. RESET leaves this alone; the page has its own RESET TO DEFAULT.
     public const string DefaultToggleShortcut = "Ctrl+Shift+Alt+P";
@@ -65,7 +65,7 @@ sealed class Settings
     public static void Reset()
     {
         var old = Current;
-        Current = new Settings { Startup = old.Startup, CheckUpdates = old.CheckUpdates, LogPerformance = old.LogPerformance, TrayIcon = old.TrayIcon, ToggleShortcut = old.ToggleShortcut };
+        Current = new Settings { Startup = old.Startup, CheckUpdates = old.CheckUpdates, LogPerformance = old.LogPerformance, ColorTheme = old.ColorTheme, ToggleShortcut = old.ToggleShortcut };
         Changed?.Invoke();
     }
     public static void NotifyChanged() => Changed?.Invoke();

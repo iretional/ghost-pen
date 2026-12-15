@@ -55,7 +55,7 @@ sealed class App : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
-        RequestedThemeVariant = ThemeVariant.Dark;
+        RequestedThemeVariant = Settings.Current.ColorTheme == "light" ? ThemeVariant.Light : ThemeVariant.Dark;
     }
 
     public void Quit() => Dispatcher.UIThread.Post(() => _life?.Shutdown());
@@ -79,10 +79,9 @@ sealed class App : Application
         _window = new SettingsWindow { Icon = MakeIcon() };
 
         var tray = _tray = new TrayIcon { ToolTipText = "Ghost Pen", IsVisible = true };
-        ApplyTrayIcon();
-        // Follow the TRAY ICON setting, and the system's light/dark mode while it is on AUTO.
-        Settings.Changed += () => Dispatcher.UIThread.Post(ApplyTrayIcon);
-        if (PlatformSettings is { } ps) ps.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(ApplyTrayIcon);
+        ApplyTheme();
+        // Advanced → COLOR THEME (the settings window follows it itself).
+        Settings.Changed += () => Dispatcher.UIThread.Post(ApplyTheme);
         var menu = new NativeMenu();
         var open = new NativeMenuItem("Settings…"); open.Click += (_, _) => ShowSettings();
         var quit = new NativeMenuItem("Quit"); quit.Click += (_, _) => Quit();
@@ -119,31 +118,19 @@ sealed class App : Application
             new Overlay(bench) { BenchDone = Quit }.Start();
     }
 
-    /// <summary>Advanced → TRAY ICON: the dark tile, the light tile, or whichever matches the system's mode.</summary>
-    void ApplyTrayIcon()
+    /// <summary>
+    /// Advanced → COLOR THEME: the light or dark tray icon, and the matching Fluent theme for the few stock
+    /// controls (text box, scroll bar).
+    /// </summary>
+    void ApplyTheme()
     {
         if (_tray == null) return;
-        string mode = Settings.Current.TrayIcon;
-        bool light = mode == "light" || (mode != "dark" && SystemIsLight());
+        bool light = Settings.Current.ColorTheme == "light";
         string look = light ? "light" : "dark";
         if (look == _trayLook) return;
         _trayLook = look;
         _tray.Icon = MakeIcon(light);
-    }
-
-    /// <summary>Whether the taskbar (Windows) or the system (elsewhere) is in light mode.</summary>
-    bool SystemIsLight()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-                if (key?.GetValue("SystemUsesLightTheme") is int v) return v != 0;
-            }
-            return PlatformSettings?.GetColorValues().ThemeVariant == Avalonia.Platform.PlatformThemeVariant.Light;
-        }
-        catch { return false; }
+        RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
     }
 
     void ShowSettings()

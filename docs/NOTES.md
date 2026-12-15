@@ -72,13 +72,20 @@ Not decoded yet:
 ### 3.3 Standard HID path
 
 `PenInput.ParseReport` handles standard digitizer reports (no Wacom driver, other makers). **This path has
-never been tested with real data**, because no standard reports arrive on the development machine.
+never been tested with real data on the development machine**, because no standard reports arrive there.
+Issue #4 (a VEIKK A15 with OpenTabletDriver) is the first report of it in use: reports arrived, through
+OpenTabletDriver's virtual pen device (VMulti, `00FF:BACC`) rather than the tablet itself, but the shown tilt
+stayed at 0. Whether the tilt was 0 in the reports or read wrongly isn't known yet: the stats then counted
+tilt changes only on the Wacom path. Now every device's first pen report is logged with its raw tilt
+(`Pen reports from [n] VID:PID ColNN: ...`), and LOG PERFORMANCE adds a line per device each second.
 
 ### 3.4 Supporting another tablet
 
 1. Run the app and open `ghost-pen.log` next to the exe. It lists the digitizer devices found and their value
    ranges.
 2. If there's no `First pen report` line, reports aren't reaching the app. It's not a drawing problem.
+   With LOG PERFORMANCE on, the per-device lines show which device sends, how many of its reports say "in
+   range", and whether its raw tilt changes at all.
 3. To decode a vendor report, temporarily add a hex dump per report ID in `HandleRawInput` (`Input/PenInput.cs`), then hover,
    touch, tilt and leave one at a time and watch which bytes change. That's how the table above was found.
 4. When waiting for a condition, don't be fooled by the once-a-second heartbeat (it happened once).
@@ -163,7 +170,8 @@ Pro. The README's Performance section uses these numbers; if you change drawing,
 both.
 
 Results vary by a few percentage points between runs. Running with `--stats` logs, once a second during real
-use: frames per second, redraws, max frame gap, pen reports and tilt changes. **For stutter or lag, measure
+use: frames per second, redraws, max frame gap, pen reports and tilt changes, then one line per device that
+sent pen reports (reports, how many said "in range", raw tilt range). **For stutter or lag, measure
 with this first instead of guessing** (it tells input problems from drawing problems right away).
 
 ### 6.2 Principles
@@ -205,7 +213,7 @@ the settings window apply immediately and are saved within 0.4 s.
 | `FlipTiltX`, `FlipTiltY` | false | Reverse tilt |
 | `PenStyle` | `digital` | `digital`, `sharp` (3D) or `flat` (2D); RESET sets it back |
 | `Startup` | `none` | At sign-in: `none`, `settings` (open the window), `tray` (start in the tray) |
-| `TrayIcon` | `auto` | Tray icon: `auto` (follow the system's light or dark mode), `dark`, `light` |
+| `ColorTheme` | `dark` | `dark` or `light`: colors of the settings window and the tray icon |
 | `ToggleShortcut` | `Ctrl+Shift+Alt+P` | System-wide shortcut that shows or hides the pen; `""` = none. Modifiers `Ctrl`, `Shift`, `Alt`, `Meta` (Win / Cmd) plus a letter, digit or F1–F12 |
 | `CheckUpdates` | true | Check GitHub for a newer release |
 | `LogPerformance` | false | Same as `--stats`: log performance once a second |
@@ -307,13 +315,17 @@ locks, so be careful when adding logic that needs several fields from the same m
 
 ## 11. Settings window
 
-- Follows the Figma design "Settings window / Mono dark" (`Ui/SettingsWindow*.cs`). The design is changed in
-  Figma first and then ported to the app.
+- Follows the Figma design "Settings window / Mono dark" and its light copies "Light / ..."
+  (`Ui/SettingsWindow*.cs`). The design is changed in Figma first and then ported to the app.
 - Window: width 900, padding 24 top/bottom and 30 left/right, corner radius 8, a borderless transparent
   Avalonia window (`WindowDecorations.None`, `TransparencyLevelHint = Transparent`). Left column 360 (PREVIEW,
   PEN STATUS), gap 40, right column 438 (sliders, DISPLAY). 1 px horizontal rules between sections.
 - Colors: background #141414, text #F4F4F4, lines #333333, dim text #7A7A7A (min/max labels and ⓘ icons
-  only), window border #262626, error #E8544A.
+  only), window border #262626, error #E8544A. Light (Advanced → COLOR THEME): #F4F4F4, #141414, #CCCCCC,
+  #858585, #D9D9D9; menu shadow 16 % black instead of 60 %. In Figma these are the Dark and Light modes of the
+  variable collection "Settings UI / Mono". `Ui.SetTheme` swaps the brushes and the window builds its page
+  again, so code reads `Ui.Bg` and the rest when building and never keeps them. The preview pen keeps its
+  colors in both themes, like the real overlay.
 - Type: SUIT 12 (labels), 13 (buttons, status values), 16 (window title). Numbers in JetBrains Mono 13,
   ranges 11. Fonts aren't bundled (without them Windows falls back to Segoe UI and Consolas). Figma's +4%
   letter spacing maps to `TextBlock.LetterSpacing`, line height to `LineHeight`.
@@ -326,8 +338,10 @@ locks, so be careful when adding logic that needs several fields from the same m
   signal drops (after the hold time), it returns to a resting pose of X 20°, Y −10°. About 30 fps, redrawn only
   when values change.
 - PEN STATUS, right side: the connected tablet's name (HID product string, `TabletInfo.Find`). Looks at the
-  device that last sent a pen report, then any Wacom digitizer, then any pen digitizer; otherwise NO
-  CONNECTION. Checked every 2 seconds.
+  device that last sent pen data, then any Wacom digitizer, then a digitizer from a known tablet maker (by USB
+  vendor id), then any pen digitizer; otherwise NO CONNECTION. When the pen data comes from a virtual pen
+  device (VMulti `00FF:BACC`, e.g. OpenTabletDriver), its own name is never shown (issue #4 showed a long
+  uninstalled driver's name): the real tablet is, or "Virtual pen". Checked every 2 seconds.
 - Drag the window by any empty spot that isn't a control. Close (X) and Esc hide to the tray, ─ minimizes.
 - `--uisnapshot <png>`: shows the settings window at the top right for about 1.5 s with live updates, saves a
   PNG and exits. Diagnostic environment variables: `GHOSTPEN_FAKEPEN=1` (a fake pen hovers with changing
@@ -406,9 +420,9 @@ locks, so be careful when adding logic that needs several fields from the same m
 - Checked on Windows: registration (another process can no longer register the same keys) and the toggle
   (by posting `WM_HOTKEY` to the hotkey thread). Real key presses couldn't be sent from the test shell, so
   pressing the keys by hand is still to be confirmed.
-- TRAY ICON (Advanced): LIGHT is `Assets/icon.png` with red, green and blue inverted (`AppIcon.Render(light:
-  true)`), so no second image is needed. AUTO reads `SystemUsesLightTheme` (the taskbar's mode, which can
-  differ from the apps' mode) on Windows and Avalonia's platform theme elsewhere, and follows changes.
+- Tray icon: the light one is `Assets/icon.png` with red, green and blue inverted (`AppIcon.Render(light:
+  true)`), so no second image is needed. It now follows COLOR THEME (Advanced) instead of its own
+  TRAY ICON setting; that setting's AUTO (follow the system) is gone.
 
 ## 16. macOS alpha (0.2.1)
 

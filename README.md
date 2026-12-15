@@ -57,7 +57,7 @@ to the log with their raw values, which is exactly what's needed to fix the Mac 
 - Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the ☰ menu or
   the tray menu.
 - **Advanced** (☰ menu): what to do when you sign in (open the settings or just sit in the tray), a dark or
-  light tray icon (or follow the system), update checks, performance logging. **About** shows the version and
+  light color theme for the settings window and the tray icon, update checks, performance logging. **About** shows the version and
   links.
 - **Report a problem** (☰ menu) opens a GitHub bug report with your tablet, version, OS and log already
   filled in. You read it and submit it yourself; the app sends nothing.

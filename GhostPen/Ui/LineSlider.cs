@@ -30,7 +30,8 @@ sealed class LineSlider : Control
 
     public void Set(double v) { _value = Math.Clamp(v, _min, _max); InvalidateVisual(); }
 
-    static readonly IPen KnobPen = new ImmutablePen((IImmutableBrush)Ui.Ink, 1.5);
+    static IPen? _knobPen; // rebuilt when COLOR THEME changes Ui.Ink
+    static IPen KnobPen => _knobPen is ImmutablePen p && ReferenceEquals(p.Brush, Ui.Ink) ? p : _knobPen = new ImmutablePen((IImmutableBrush)Ui.Ink, 1.5);
 
     public override void Render(DrawingContext dc)
     {
