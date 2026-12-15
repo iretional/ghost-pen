@@ -32,9 +32,10 @@ static class PenPainter
         double grX = dx * len;                                                     // shadow = footprint
         float tipX = cx, tipY = cy - (float)lift;
         float off = (float)(3 * scale);
-        // Fake 3D: the silhouette is the profile of a solid of revolution. Seen at an angle, each
-        // circular cross-section becomes an ellipse, so an upright pen looks like a short, full-bodied
-        // pen with its end face showing, not like a squashed picture.
+        // DIGITAL and SHARP are fake 3D: the silhouette is the profile of a solid of revolution. Seen at an
+        // angle, each circular cross-section becomes an ellipse, so an upright pen looks like a short,
+        // full-bodied pen with its end face showing, not like a squashed picture. FLAT stays 2D (see PenShape).
+        var shape = PenShape.For(cfg.PenStyle);
         double towardCamera = dy * Math.Cos(el) + dz * Math.Sin(el); // axis . view direction
 
         using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
@@ -43,23 +44,23 @@ static class PenPainter
         if (cfg.ShowShadow)
         {
             // Shadow: the same solid lit from straight above, lying on the surface, then seen from the camera.
-            using var shadow = PenShape.Solid(grX, dy * len, len, dz, out var unused);
-            unused.Dispose();
+            using var shadow = shape.Body(grX, dy * len, len, dz, out var unused);
+            unused?.Dispose();
             shadow.Transform(new SKMatrix(1, 0, cx + off, 0, (float)Math.Sin(el), cy + off, 0, 0, 1));
             fill.Color = Shadow;
             g.DrawPath(shadow, fill);
         }
 
-        using (var pen = PenShape.Solid(axX, axY, len, Math.Abs(towardCamera), out SKPath cap))
+        using (var pen = shape.Body(axX, axY, len, Math.Abs(towardCamera), out SKPath? cap))
         using (cap)
         {
             var place = SKMatrix.CreateTranslation(tipX, tipY);
-            pen.Transform(place); cap.Transform(place);
+            pen.Transform(place); cap?.Transform(place);
             stroke.Color = Outline; stroke.StrokeWidth = (float)Math.Max(3, 2.4 * scale); stroke.StrokeJoin = SKStrokeJoin.Round;
             g.DrawPath(pen, stroke);
             fill.Color = eraser ? BodyEraser : Body;
             g.DrawPath(pen, fill);
-            if (towardCamera > 0.02) // end face of the tail
+            if (cap != null && towardCamera > 0.02) // end face of the tail
             {
                 fill.Color = eraser ? CapEraser : Cap;
                 g.DrawPath(cap, fill);

@@ -31,7 +31,7 @@ Environment variables for `--uisnapshot` (set them before running):
 | Variable | Effect |
 |---|---|
 | `GHOSTPEN_FAKEPEN=1` | A fake pen hovers in the preview, tilting back and forth |
-| `GHOSTPEN_PAGE=shortcuts`, `recording`, `advanced`, `about` or `menu` | Shows that page (`recording`: the Shortcuts page waiting for keys), or the open ☰ menu |
+| `GHOSTPEN_PAGE=shortcuts`, `recording`, `advanced`, `about`, `menu` or `penstyle` | Shows that page (`recording`: the Shortcuts page waiting for keys), the open ☰ menu, or the open pen style list |
 | `GHOSTPEN_FAKE_VERSION=0.0.1` | Pretends to be an old version, so the UPDATE button appears |
 
 `GHOSTPEN_WINDOW_OVERLAY=1` (with a normal run or `--bench`) uses the overlay the Mac version uses, on Windows,
@@ -57,9 +57,9 @@ GhostPen/
   Mac/                    macOS alpha: pen events, AppKit calls, Info.plist
   Services/               update check, start at sign-in, shortcut, opening links, problem reports
   Ui/                     the settings window (Avalonia, built in code, no XAML)
-    SettingsWindow.Main.cs  the main page; .Shortcuts.cs, .Advanced.cs and .About.cs are the other pages
+    SettingsWindow.Main.cs  the main page (.PenStyle.cs: the select under the preview); .Shortcuts.cs, .Advanced.cs and .About.cs are the other pages
     Ui.cs                   colors, fonts, icons
-  Assets/                 pen.svg (the pen's silhouette), app icon
+  Assets/                 pen.svg, pen-sharp.svg, pen-flat.svg (the pen styles' silhouettes), app icon
 scripts/                  building and checking the Mac app
 ```
 
@@ -72,7 +72,7 @@ everything reads live.
 | I want to... | Look at |
 |---|---|
 | Make my tablet work | `Input/PenInput.Reports.cs`, and [NOTES.md section 3](docs/NOTES.md#3-pen-input-the-most-important-part) for how the Wacom report was decoded. Attach your `ghost-pen.log` to the PR |
-| Change how the pen looks | `Drawing/PenPainter.cs`, `Drawing/PenShape.cs`, `Assets/pen.svg`. Check with `--snapshot` |
+| Change how the pen looks | `Drawing/PenPainter.cs`, `Drawing/PenShape.cs`, `Assets/pen*.svg`. Check with `--snapshot` (one row per style) |
 | Change how it follows the pen (smoothing, prediction) | `Overlay/PenMotion.cs` (smoothing, fading), `Lead` in `Overlay/Overlay.cs` and `Follow` in `Overlay/WindowOverlay.cs` (prediction) |
 | Add a setting | `Settings.cs` (field and default), then a slider or chip in `Ui/SettingsWindow.Main.cs` or `.Advanced.cs` |
 | Change the show / hide shortcut | `Services/Hotkey.cs` (registering it), `Ui/SettingsWindow.Shortcuts.cs` (the page) |

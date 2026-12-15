@@ -19,7 +19,7 @@ namespace GhostPen;
 /// <summary>
 /// Settings window in the "Mono dark" style; every change is applied to the overlay immediately.
 /// This file: the window itself, switching pages, the header, the ☰ menu and the update button.
-/// The pages are in SettingsWindow.Main.cs, .Shortcuts.cs, .Advanced.cs and .About.cs; shared building blocks (sections,
+/// The pages are in SettingsWindow.Main.cs (with .PenStyle.cs, the select under the preview), .Shortcuts.cs, .Advanced.cs and .About.cs; shared building blocks (sections,
 /// sliders, chips) are in SettingsWindow.Parts.cs.
 /// </summary>
 sealed partial class SettingsWindow : Window
@@ -135,7 +135,7 @@ sealed partial class SettingsWindow : Window
         _previewKey = "";
         _live = _tiltX = _tiltY = _pressure = _contact = _hover = _eraser = _previewTilt = null;
         _liveDot = null; _meterFill = null; _meter = null; _preview = null;
-        _menuButton = null; _updateButton = _aboutUpdate = null;
+        _menuButton = null; _penSelect = null; _updateButton = _aboutUpdate = null;
         _updateLabel = _aboutUpdateLabel = _aboutStatus = _checkStatus = _aboutTablet = null;
         _panel.MinHeight = _page == Page.Main ? 0 : _mainHeight;
 
@@ -269,6 +269,7 @@ sealed partial class SettingsWindow : Window
         _overlay.IsVisible = false;
         _overlay.Children.Clear();
         if (_menuButton != null) PaintMenuButton(_menuButton, false);
+        PaintPenSelect(false);
     }
 
     /// <summary>Figma: Mono / Menu item. 36 tall, hint text or a chevron on the right, grey on hover.</summary>

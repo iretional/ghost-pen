@@ -19,6 +19,7 @@ sealed class Settings
     public bool ShowPressureRing { get; set; }
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
+    public string PenStyle { get; set; } = "digital";    // digital | sharp | flat (PenShape); chosen under the preview
 
     // Advanced page. RESET leaves these alone.
     public string Startup { get; set; } = "none";     // none | settings | tray (HKCU Run entry)

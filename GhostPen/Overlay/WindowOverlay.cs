@@ -85,7 +85,7 @@ sealed class WindowOverlay
 
             var cfg = Settings.Current;
             double scale = cfg.Scale, len = Overlay.PenLength * scale;
-            double margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
+            double margin = PenShape.Margin(PenShape.For(cfg.PenStyle), scale, len);
             double side = Math.Ceiling(2 * (len + cfg.HoverLift + margin + 3 * scale));
             if (side != _side) { _side = side; _win.Width = _win.Height = side; _dirty = true; }
 

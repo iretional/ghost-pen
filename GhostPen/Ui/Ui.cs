@@ -55,6 +55,8 @@ static class Ui
     public static readonly (string, string?) Preview = ("M10.5,2.5 L13.5,5.5 L6,13 L2.5,13.5 L3,10 Z M9,4 L12,7", null);
     public static readonly (string, string?) Menu = ("M3,4.5 H13 M3,8 H13 M3,11.5 H13", null);
     public static readonly (string, string?) Chevron = ("M6.5,4.5 L10,8 L6.5,11.5", null);
+    public static readonly (string, string?) ChevronDown = ("M4.5,6.5 L8,10 L11.5,6.5", null);
+    public static readonly (string, string?) ChevronUp = ("M4.5,10 L8,6.5 L11.5,10", null);
     public static readonly (string, string?) Back = ("M13,8 H3.5 M7,4.5 L3.5,8 L7,11.5", null);
     public static readonly (string, string?) External = ("M4,12 L12,4 M6,4 H12 V10", null); // drawn at 12 px
 

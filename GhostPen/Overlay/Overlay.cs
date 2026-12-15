@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using SkiaSharp;
@@ -118,7 +119,7 @@ sealed unsafe class Overlay
     {
         var cfg = Settings.Current;
         double scale = cfg.Scale * _dpi, len = PenLength * scale;
-        double margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
+        double margin = PenShape.Margin(PenShape.For(cfg.PenStyle), scale, len);
         EnsureBuffer((int)Math.Ceiling(2 * (len + cfg.HoverLift * _dpi + margin + 3 * scale)));
         if (redraw || _drawn.IsEmpty) Draw(cfg, scale, len, margin);
 
@@ -200,21 +201,28 @@ sealed unsafe class Overlay
     {
         _raster = true;
         var cfg = Settings.Current;
-        double scale = cfg.Scale * _dpi, len = PenLength * scale, margin = Math.Max(24 * scale, len * PenShape.HalfWidth) + 10;
+        double scale = cfg.Scale * _dpi, len = PenLength * scale, margin = PenShape.All.Max(s => PenShape.Margin(s, scale, len));
         EnsureBuffer((int)Math.Ceiling(2 * (len + margin + 3 * scale)));
         (double, double)[] poses = { (0, 0), (20, 0), (45, 0), (60, 0), (-40, 0), (0, 40), (0, -40), (35, 35), (-35, -35), (60, -30) };
-        using var sheet = new SKBitmap(_side / 2 * poses.Length, _side);
+        // One row per pen style, top to bottom: DIGITAL, SHARP, FLAT.
+        using var sheet = new SKBitmap(_side / 2 * poses.Length, _side * PenShape.All.Length);
+        string style = cfg.PenStyle;
         using (var sg = new SKCanvas(sheet))
         {
             sg.Clear(new SKColor(150, 160, 150));
-            for (int i = 0; i < poses.Length; i++)
+            for (int r = 0; r < PenShape.All.Length; r++)
             {
-                (_m.Tx, _m.Ty) = poses[i]; _m.Pressure = i % 2 == 0 ? 0.6 : 0;
-                Draw(cfg, scale, len, margin);
-                using var img = _surface!.Snapshot();
-                sg.DrawImage(img, i * _side / 2 - _side / 4, 0);
+                cfg.PenStyle = PenShape.All[r].Id;
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    (_m.Tx, _m.Ty) = poses[i]; _m.Pressure = i % 2 == 0 ? 0.6 : 0;
+                    Draw(cfg, scale, len, margin);
+                    using var img = _surface!.Snapshot();
+                    sg.DrawImage(img, i * _side / 2 - _side / 4, r * _side);
+                }
             }
         }
+        cfg.PenStyle = style;
         using var data = sheet.Encode(SKEncodedImageFormat.Png, 100);
         using var fs = System.IO.File.Create(file);
         data.SaveTo(fs);

@@ -80,6 +80,7 @@ sealed partial class SettingsWindow
         canvas.Children.Add(_previewTilt);
         canvas.Children.Add(new Border { BorderBrush = Ui.Line, BorderThickness = new Thickness(1) });
         AddSpaced(sec, canvas);
+        AddSpaced(sec, PenStyleSelect());
         return new Border { Padding = new Thickness(0, 24, 0, 28), Child = sec };
     }
 
@@ -91,7 +92,7 @@ sealed partial class SettingsWindow
         double k = RenderScaling;
         int w = (int)Math.Round(LeftW * k), h = (int)Math.Round(CanvasH * k);
         double len = Math.Min(230, 150 * cfg.Scale) * k, scale = len / Overlay.PenLength;
-        string key = $"{tx:F2}|{ty:F2}|{pressure:F2}|{eraser}|{cfg.Scale}|{cfg.CameraElevation}|{cfg.ShowShadow}|{cfg.ShowPressureRing}|{cfg.Opacity}|{w}";
+        string key = $"{tx:F2}|{ty:F2}|{pressure:F2}|{eraser}|{cfg.Scale}|{cfg.CameraElevation}|{cfg.ShowShadow}|{cfg.ShowPressureRing}|{cfg.Opacity}|{cfg.PenStyle}|{w}";
         if (key == _previewKey && _preview.Source == _previewBmp) return;
         _previewKey = key;
 

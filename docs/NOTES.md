@@ -103,8 +103,16 @@ never been tested with real data**, because no standard reports arrive on the de
   cursor is always ahead of DWM composition, so they can't match exactly; `PredictionMs` (cursor prediction,
   a speed-based lead) closes most of the gap. Low-level mouse hooks are not used because they can slow down
   system input.
+- **Pen styles** (`PenStyle`, the select under the preview, `Ui/SettingsWindow.PenStyle.cs`): DIGITAL
+  (`Assets/pen.svg`), SHARP (`pen-sharp.svg`) and FLAT (`pen-flat.svg`), all drawn on the same 91.42 × 700.44
+  artboard, so the view box sets the length and the centre line. `<path>`, `<polygon>` and `<rect>` are read.
+  DIGITAL and SHARP are solids of revolution (below). FLAT is 2D: its `<rect>` is the body and the rest the
+  tip. The triangle keeps its size and turns around the pen tip to the pen's projected direction; the
+  rectangle's length is (1 - tip) × the projected length, so tilt only shortens it. Because the triangle
+  keeps its length even when the pen points at the viewer, the overlays' drawing margin includes it
+  (`PenShape.Margin`). The select's icons are the same outlines lying down, tip to the left.
 - **Pen shape:** the silhouette `GhostPen/Assets/pen.svg` (one path, tip at bottom center, standing
-  straight up) is embedded. Only the path commands M L H V C S Z are supported. Replacing it with a `pen.svg`
+  straight up) is embedded. Path commands are parsed by Skia (`SKPath.ParseSvgPathData`). Replacing it with a `pen.svg`
   next to the exe was removed on 2026-12-14 (a solid of revolution can't show clips, buttons or angular
   sections). The silhouette isn't simply squashed: a standing pen should look like a standing pen, not a
   flattened drawing. The radius at each height is taken from the silhouette and treated as a **solid of
@@ -195,6 +203,7 @@ the settings window apply immediately and are saved within 0.4 s.
 | `ShowShadow` | true | Shadow |
 | `ShowPressureRing` | false | Pressure ring |
 | `FlipTiltX`, `FlipTiltY` | false | Reverse tilt |
+| `PenStyle` | `digital` | `digital`, `sharp` (3D) or `flat` (2D); RESET sets it back |
 | `Startup` | `none` | At sign-in: `none`, `settings` (open the window), `tray` (start in the tray) |
 | `TrayIcon` | `auto` | Tray icon: `auto` (follow the system's light or dark mode), `dark`, `light` |
 | `ToggleShortcut` | `Ctrl+Shift+Alt+P` | System-wide shortcut that shows or hides the pen; `""` = none. Modifiers `Ctrl`, `Shift`, `Alt`, `Meta` (Win / Cmd) plus a letter, digit or F1–F12 |
@@ -233,7 +242,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Input/PenInput.Reports.cs` | Decoding reports: Wacom vendor report and standard HID digitizer. **Start here to support another tablet** |
 | `Input/TabletInfo.cs` | The connected tablet's name |
 | `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
-| `Drawing/PenShape.cs` | The pen's 3D outline, made from `Assets/pen.svg` |
+| `Drawing/PenShape.cs` | One object per pen style: the 3D outline (DIGITAL, SHARP) or the 2D one (FLAT), from `Assets/pen*.svg` |
 | `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |
 | `Overlay/Overlay.cs` | Windows overlay: layered window, drawing thread, cursor prediction, `--snapshot` |
 | `Overlay/WindowOverlay.cs` | macOS overlay (and Windows with `GHOSTPEN_WINDOW_OVERLAY=1`): a transparent Avalonia window that follows the cursor |
@@ -250,6 +259,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Ui/Ui.cs` | Colors, fonts, icons and text styles of the settings window |
 | `Ui/SettingsWindow.cs` | The window, page switching, header, ☰ menu, update button |
 | `Ui/SettingsWindow.Main.cs`, `.Shortcuts.cs`, `.Advanced.cs`, `.About.cs` | One file per page |
+| `Ui/SettingsWindow.PenStyle.cs` | The pen style select under the preview and its list |
 | `Ui/SettingsWindow.Parts.cs` | Shared building blocks: sections, sliders, chips, buttons |
 | `Ui/SettingsWindow.Snapshot.cs` | `--uisnapshot` |
 | `Ui/NumberInput.cs`, `Ui/LineSlider.cs` | The slider's number box and track |
@@ -313,7 +323,7 @@ locks, so be careful when adding logic that needs several fields from the same m
 - `--uisnapshot <png>`: shows the settings window at the top right for about 1.5 s with live updates, saves a
   PNG and exits. Diagnostic environment variables: `GHOSTPEN_FAKEPEN=1` (a fake pen hovers with changing
   tilt), `GHOSTPEN_RESET=1` (rebuild as RESET does), `GHOSTPEN_WITHOVERLAY=1` (run the overlay too),
-  `GHOSTPEN_DEBUG=1` (log preview rendering), `GHOSTPEN_PAGE=shortcuts|recording|advanced|about|menu` (open
+  `GHOSTPEN_DEBUG=1` (log preview rendering), `GHOSTPEN_PAGE=shortcuts|recording|advanced|about|menu|penstyle` (open
   that page or the menu; `recording` is the Shortcuts page waiting for keys), `GHOSTPEN_FAKE_VERSION=0.0.9` (pretend to be an old version so the UPDATE button appears).
 - Problems met (in the WPF days; the Avalonia version guards against them the same way): the preview
   disappeared after RESET (a new Image wasn't reconnected to the bitmap). Window dragging didn't work (a

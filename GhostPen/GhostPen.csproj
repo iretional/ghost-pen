@@ -21,6 +21,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\pen.svg" />
+    <EmbeddedResource Include="Assets\pen-sharp.svg" />
+    <EmbeddedResource Include="Assets\pen-flat.svg" />
     <EmbeddedResource Include="Assets\icon.png" />
   </ItemGroup>
   <ItemGroup>

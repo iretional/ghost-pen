@@ -19,7 +19,7 @@ sealed partial class SettingsWindow
     /// <summary>
     /// Shows the window in the top-right corner for about 1.5 s (so live timers run), saves it as a PNG, then
     /// calls <paramref name="done"/>. Diagnostics: GHOSTPEN_FAKEPEN=1 (a pen hovering with changing tilt),
-    /// GHOSTPEN_RESET=1 (the same rebuild RESET does), GHOSTPEN_PAGE=shortcuts|recording|advanced|about|menu (what to show),
+    /// GHOSTPEN_RESET=1 (the same rebuild RESET does), GHOSTPEN_PAGE=shortcuts|recording|advanced|about|menu|penstyle (what to show),
     /// GHOSTPEN_FAKE_VERSION=0.0.1 (check GitHub as if this were an old version, to show the update button).
     /// </summary>
     public static void Snapshot(string file, Action done)
@@ -51,6 +51,7 @@ sealed partial class SettingsWindow
                 else if (page == "advanced") w.ShowPage(Page.Advanced);
                 else if (page == "about") w.ShowPage(Page.About);
                 else if (page == "menu") w.OpenMenu();
+                else if (page == "penstyle") w.OpenPenStyle();
             }, TimeSpan.FromMilliseconds(300));
             DispatcherTimer.RunOnce(() =>
             {

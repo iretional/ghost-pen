@@ -48,6 +48,7 @@ to the log with their raw values, which is exactly what's needed to fix the Mac 
 - Click-through, always-on-top overlay: it never gets in the way of your drawing app
 - **Doesn't steal pen input.** It only *observes* the tablet's HID reports (Raw Input), so pressure keeps
   working in Photoshop, Krita, Clip Studio, etc. (On macOS it watches copies of the system's tablet events.)
+- **Pen style:** pick DIGITAL or SHARP (both 3D) or FLAT (2D: a rectangle and a triangle) under the preview.
 - **Show / hide shortcut:** `Ctrl+Shift+Alt+P` turns the pen off and on from any app. Change it on the
   **Shortcuts** page (☰ menu).
 - Settings with a live preview: opacity, pen size, viewing angle, smoothness, how long to keep the pen after

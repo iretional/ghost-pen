@@ -1,32 +1,112 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 using SkiaSharp;
 
 namespace GhostPen;
 
 /// <summary>
-/// The pen silhouette, from the built-in Assets/pen.svg (one path, tip at the bottom centre, pen pointing
-/// straight up). The outline is read as the profile of a solid of revolution.
+/// One pen style (Settings.PenStyle): its silhouette, from a built-in SVG in Assets (tip at the bottom centre,
+/// pen pointing straight up, all three drawn on the same 91.42 × 700.44 artboard, so they share one length).
+/// DIGITAL and SHARP are drawn in 3D: the outline is read as the profile of a solid of revolution.
+/// FLAT is drawn in 2D: its &lt;rect&gt; is the body and the rest (a triangle) is the tip.
 /// </summary>
-static class PenShape
+sealed class PenShape
 {
-    static PenShape() => Load();
+    public static readonly PenShape Digital = new("digital", "DIGITAL", "pen.svg", flat: false);
+    public static readonly PenShape Sharp = new("sharp", "SHARP", "pen-sharp.svg", flat: false);
+    public static readonly PenShape Flat = new("flat", "FLAT", "pen-flat.svg", flat: true);
+    public static readonly PenShape[] All = { Digital, Sharp, Flat };
 
-    /// <summary>Half the pen's width as a fraction of its length.</summary>
-    public static double HalfWidth { get; private set; }
+    /// <summary>The shape for a Settings.PenStyle value; anything unknown is DIGITAL.</summary>
+    public static PenShape For(string? style) => All.FirstOrDefault(s => s.Id == style) ?? Digital;
 
-    const int Slices = 64;
-    static float[] _radius = Array.Empty<float>(); // profile: radius at each slice, in units of the length
+    /// <summary>Half the widest pen's width as a fraction of its length.</summary>
+    public static readonly double HalfWidth = All.Max(s => s.Half);
 
     /// <summary>
-    /// Outline of the pen as a solid of revolution, tip at the origin. (ax, ay) is the projected axis
-    /// (tip to tail, pixels), <paramref name="len"/> the true length, and <paramref name="k"/> = |axis . view
-    /// direction|: 0 seen from the side, 1 seen end-on. The result is the union of the projected
-    /// cross-sections; <paramref name="cap"/> is the tail's end face.
+    /// Room the overlays leave around the line from the tip to the tail (and its shadow), in pixels: the pen's half
+    /// width, and for FLAT the triangle tip, which keeps its length even when the pen points at the viewer.
     /// </summary>
-    public static SKPath Solid(double ax, double ay, double len, double k, out SKPath cap)
+    public static double Margin(PenShape shape, double scale, double len) =>
+        Math.Max(24 * scale, len * Math.Max(HalfWidth, shape._tip) + 3 * scale) + 10;
+
+    public string Id { get; }      // value saved in settings.json
+    public string Name { get; }    // shown in the settings window
+    public bool IsFlat { get; }    // drawn in 2D
+    /// <summary>The silhouette in SVG units, as drawn in the file (for icons), and the file's view box.</summary>
+    public SKPath Outline { get; }
+    public SKRect ViewBox { get; }
+
+    readonly double Half;          // half the width, as a fraction of the length
+    readonly double _tip;          // FLAT: length of the triangle tip, as a fraction of the length
+    const int Slices = 64;
+    readonly float[] _radius;      // 3D: radius at each slice from tip to tail, in units of the length
+
+    PenShape(string id, string name, string file, bool flat)
+    {
+        Id = id; Name = name; IsFlat = flat;
+        var res = typeof(PenShape).Assembly.GetManifestResourceNames().First(n => n.EndsWith("." + file, StringComparison.Ordinal));
+        using var stream = typeof(PenShape).Assembly.GetManifestResourceStream(res)!;
+        string svg = new System.IO.StreamReader(stream).ReadToEnd();
+        Outline = Parse(svg, out SKRect body);
+        ViewBox = ReadViewBox(svg, Outline);
+        float h = ViewBox.Height;
+        Half = ViewBox.Width / 2 / h;
+        if (flat)
+        {
+            if (body.IsEmpty) throw new FormatException(file + ": a flat pen needs a <rect> body");
+            Half = body.Width / 2 / h;
+            _tip = (ViewBox.Bottom - body.Bottom) / h;
+        }
+        _radius = Profile(Outline, ViewBox);
+        Log.Write(flat
+            ? $"Pen shape {name}: flat, half width {Half:F4} of length, tip {_tip:F4}"
+            : $"Pen shape {name}: half width {Half:F4} of length, tail radius {_radius[Slices]:F4}, mid {_radius[Slices / 2]:F4}");
+    }
+
+    /// <summary>
+    /// Outline of the pen, tip at the origin. (ax, ay) is the projected axis (tip to tail, pixels), <paramref name="len"/>
+    /// the true length, and <paramref name="k"/> = |axis . view direction|: 0 seen from the side, 1 seen end-on.
+    /// <paramref name="cap"/> is the tail's end face (3D only; null for FLAT).
+    /// </summary>
+    public SKPath Body(double ax, double ay, double len, double k, out SKPath? cap)
+    {
+        if (IsFlat) { cap = null; return FlatBody(ax, ay, len); }
+        var path = Solid(ax, ay, len, k, out var c);
+        cap = c;
+        return path;
+    }
+
+    /// <summary>Rotates the local frame (x across the pen, y from tip to tail) so +y runs along (ax, ay).</summary>
+    static SKMatrix Along(double ax, double ay)
     {
         double l = Math.Sqrt(ax * ax + ay * ay);
         double ux = l > 1e-6 ? ax / l : 0, uy = l > 1e-6 ? ay / l : -1;
+        return new SKMatrix((float)-uy, (float)ux, 0, (float)ux, (float)uy, 0, 0, 0, 1);
+    }
+
+    /// <summary>
+    /// FLAT: no 3D. The triangle tip keeps its size and turns around the tip point to follow the pen's direction;
+    /// tilt only changes the length of the rectangle (its share of the projected length).
+    /// </summary>
+    SKPath FlatBody(double ax, double ay, double len)
+    {
+        double l = Math.Sqrt(ax * ax + ay * ay);
+        float w = (float)(Half * len), tip = (float)(_tip * len);
+        float end = tip + (float)((1 - _tip) * Math.Min(l, len)); // rectangle: full length seen from the side, none end-on
+        var path = new SKPath { FillType = SKPathFillType.Winding };
+        path.AddPoly(new[] { new SKPoint(0, 0), new SKPoint(w, tip), new SKPoint(w, end), new SKPoint(-w, end), new SKPoint(-w, tip) }, true);
+        path.Transform(Along(ax, ay));
+        return path;
+    }
+
+    /// <summary>3D: the union of the projected circular cross-sections, as one polygon.</summary>
+    SKPath Solid(double ax, double ay, double len, double k, out SKPath cap)
+    {
+        double l = Math.Sqrt(ax * ax + ay * ay);
         // Local frame: x across the pen, y along the projected axis. Slice i is an ellipse centred on
         // (0, cy[i]) with radii (rx[i], ry[i]). Their union is symmetric and has one half-width per
         // height, so trace that directly as a single polygon instead of drawing every ellipse:
@@ -63,60 +143,94 @@ static class PenShape
         cap = new SKPath();
         float cr = (float)(_radius[Slices] * len), cry = (float)Math.Max(cr * k, 0.01);
         cap.AddOval(new SKRect(-cr, (float)l - cry, cr, (float)l + cry));
-        // Rotate the local frame so +y runs along the projected axis.
-        var m = new SKMatrix((float)-uy, (float)ux, 0, (float)ux, (float)uy, 0, 0, 0, 1);
+        var m = Along(ax, ay);
         path.Transform(m); cap.Transform(m);
         return path;
     }
 
-    static void Load()
+    // ---- reading the SVG ---------------------------------------------------------------------
+
+    static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+    static string? Attr(string element, string name)
     {
-        using var res = typeof(PenShape).Assembly.GetManifestResourceStream("GhostPen.Assets.pen.svg")!;
-        using var reader = new System.IO.StreamReader(res);
-        Parse(reader.ReadToEnd());
+        var m = Regex.Match(element, "\\s" + name + "=\"([^\"]*)\"");
+        return m.Success ? m.Groups[1].Value : null;
     }
 
-    static void Parse(string svg)
+    /// <summary>Every &lt;path&gt;, &lt;polygon&gt; and &lt;rect&gt; in the file, as one path. <paramref name="body"/>: the &lt;rect&gt;, if any.</summary>
+    static SKPath Parse(string svg, out SKRect body)
     {
-        var dm = System.Text.RegularExpressions.Regex.Match(svg, "<path[^>]*?\\sd=\"([^\"]+)\"");
-        if (!dm.Success) throw new FormatException("no <path d=...> found");
-        using var path = SKPath.ParseSvgPathData(dm.Groups[1].Value) ?? throw new FormatException("bad path data");
+        var path = new SKPath { FillType = SKPathFillType.Winding };
+        body = SKRect.Empty;
+        foreach (Match e in Regex.Matches(svg, "<(path|polygon|rect)\\b[^>]*>"))
+        {
+            string el = e.Value;
+            switch (e.Groups[1].Value)
+            {
+                case "path":
+                    using (var p = SKPath.ParseSvgPathData(Attr(el, "d") ?? "") ?? throw new FormatException("bad path data"))
+                        path.AddPath(p);
+                    break;
+                case "polygon":
+                    var n = Regex.Matches(Attr(el, "points") ?? "", "-?[0-9]*\\.?[0-9]+(?:e-?[0-9]+)?").Select(m => F(m.Value)).ToArray();
+                    path.AddPoly(Enumerable.Range(0, n.Length / 2).Select(i => new SKPoint(n[2 * i], n[2 * i + 1])).ToArray(), true);
+                    break;
+                case "rect":
+                    float x = F(Attr(el, "x") ?? "0"), y = F(Attr(el, "y") ?? "0");
+                    body = SKRect.Create(x, y, F(Attr(el, "width") ?? "0"), F(Attr(el, "height") ?? "0"));
+                    path.AddRect(body);
+                    break;
+            }
+        }
+        if (path.IsEmpty) throw new FormatException("no <path>, <polygon> or <rect> found");
+        return path;
+    }
 
-        // Normalise: tip (bottom centre) at the origin, tail at y = 1, x in units of the length.
-        var b = path.Bounds; // control-point bounds, as GDI+ used: keeps the pen exactly as tall and wide as before
-        if (b.Height <= 0) throw new FormatException("empty path");
-        path.Transform(new SKMatrix(1 / b.Height, 0, -(b.Left + b.Width / 2) / b.Height, 0, -1 / b.Height, b.Bottom / b.Height, 0, 0, 1));
-        HalfWidth = b.Width / 2 / b.Height;
+    static SKRect ReadViewBox(string svg, SKPath outline)
+    {
+        var m = Regex.Match(svg, "viewBox=\"([^\"]+)\"");
+        if (m.Success)
+        {
+            var v = m.Groups[1].Value.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).Select(F).ToArray();
+            if (v.Length == 4 && v[3] > 0) return SKRect.Create(v[0], v[1], v[2], v[3]);
+        }
+        return outline.TightBounds;
+    }
 
-        // Flatten the outline by sampling it along its length.
-        var pts = new System.Collections.Generic.List<SKPoint>();
-        using (var measure = new SKPathMeasure(path, true))
+    /// <summary>Radius profile: half the silhouette's width at each height, slice 0 at the tip.</summary>
+    static float[] Profile(SKPath outline, SKRect box)
+    {
+        // Flatten each closed shape by sampling it along its length.
+        var shapes = new List<List<SKPoint>>();
+        using (var measure = new SKPathMeasure(outline, true))
         {
             do
             {
                 float total = measure.Length;
-                int count = Math.Max(8, (int)(total / 0.0005f));
+                if (total <= 0) continue;
+                var pts = new List<SKPoint>();
+                int count = Math.Max(8, (int)(total / box.Height / 0.0005f));
                 for (int s = 0; s < count; s++)
                     if (measure.GetPosition(total * s / count, out SKPoint p)) pts.Add(p);
+                shapes.Add(pts);
             } while (measure.NextContour());
         }
-
-        // Radius profile: half the silhouette's width at each height.
         var radius = new float[Slices + 1];
+        float cx = box.MidX;
         for (int s = 0; s <= Slices; s++)
         {
-            float y = Math.Clamp((float)s / Slices, 0.0005f, 0.9995f), min = 0, max = 0;
-            for (int j = 0; j < pts.Count; j++)
-            {
-                SKPoint p = pts[j], q = pts[(j + 1) % pts.Count];
-                if ((p.Y - y) * (q.Y - y) > 0 || p.Y == q.Y) continue;
-                float x = p.X + (q.X - p.X) * (y - p.Y) / (q.Y - p.Y);
-                min = Math.Min(min, x); max = Math.Max(max, x);
-            }
-            radius[s] = (max - min) / 2;
+            float y = box.Bottom - box.Height * Math.Clamp((float)s / Slices, 0.0005f, 0.9995f), w = 0;
+            foreach (var pts in shapes)
+                for (int j = 0; j < pts.Count; j++)
+                {
+                    SKPoint p = pts[j], q = pts[(j + 1) % pts.Count];
+                    if ((p.Y - y) * (q.Y - y) > 0 || p.Y == q.Y) continue;
+                    float x = p.X + (q.X - p.X) * (y - p.Y) / (q.Y - p.Y);
+                    w = Math.Max(w, Math.Abs(x - cx));
+                }
+            radius[s] = w / box.Height;
         }
         radius[0] = 0;
-        _radius = radius;
-        Log.Write($"Pen shape: half width {HalfWidth:F4} of length, tail radius {radius[Slices]:F4}, mid {radius[Slices / 2]:F4}, points {pts.Count}");
+        return radius;
     }
 }

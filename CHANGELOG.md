@@ -4,6 +4,19 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
+## Unreleased
+
+### New
+
+- **Pen style** (the select under the preview): DIGITAL is the pen so far. SHARP is a new 3D pen with a
+  pencil-like tip. FLAT is drawn in 2D, with no 3D effect: a rectangle body and a triangle tip. The triangle
+  keeps its size and turns around the pen tip to follow the pen's direction; tilt only shortens the rectangle.
+
+### For developers
+
+- `PenShape` is now one object per style, read from `Assets/pen.svg`, `pen-sharp.svg` and `pen-flat.svg`
+  (all on the same 91.42 × 700.44 artboard). `--snapshot` draws one row per style.
+
 ## 0.2.1 (2026-12-15)
 
 ### New
