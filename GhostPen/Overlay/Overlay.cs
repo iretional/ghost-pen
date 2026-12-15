@@ -125,11 +125,15 @@ sealed unsafe class Overlay
         EnsureBuffer((int)Math.Ceiling(2 * (len + cfg.HoverLift * _dpi + margin + 3 * scale)));
         if (redraw || _drawn.IsEmpty) Draw(cfg, scale, len, margin);
 
-        // The pen's own position when its reports carry one (the cursor stays put over apps that take pen input
-        // themselves), else the cursor.
+        // The pen's own position when its reports carry one and its mapping to the screen is known (the cursor stays
+        // put over apps that take pen input themselves), else the cursor. The cursor also teaches PenPosition the
+        // mapping of devices Windows doesn't map (Wacom's own reports).
+        bool cursor = GetCursorPos(out POINT cur);
+        if (cursor) PenPosition.Learn(_s, cur.X, cur.Y);
         POINT p;
         if (PenPosition.TryGet(_s, out int px, out int py)) { p = new POINT { X = px, Y = py }; Stats.FromPen++; }
-        else if (!GetCursorPos(out p)) return;
+        else if (cursor) p = cur;
+        else return;
         Lead(ref p);
         int c = _side / 2;
         var dst = new POINT { X = p.X + _drawn.Left - c, Y = p.Y + _drawn.Top - c };

@@ -21,6 +21,15 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
 
 - VIEW ANGLE no longer says "90° = STRAIGHT DOWN" in its title; its ⓘ explains it.
 
+### Fixed
+
+- **Pen stuck where the cursor stops, with the Wacom driver.** Over apps that take pen input themselves
+  (dragging out of Photoshop, ibis Paint, Chrome) the cursor stops, and Ghost Pen stopped with it while the
+  tilt kept changing. Wacom's own reports carry the pen position in tablet units, but only Wacom's driver
+  knows which part of the screen the tablet covers. Ghost Pen now learns that from the cursor while the cursor
+  follows the pen (a few pauses over the desktop or most windows are enough), then draws the pen at its own
+  position everywhere. The mapping is kept for next time and learned again if the driver's settings change.
+
 ## 0.2.3 (2026-12-15)
 
 ### New

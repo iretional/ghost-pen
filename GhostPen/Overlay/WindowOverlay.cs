@@ -124,8 +124,14 @@ sealed class WindowOverlay
     {
         double x, y;
         if (Os.IsMac) { var p = MacNative.MouseLocation(); x = p.X; y = p.Y; }
-        else if (PenPosition.TryGet(_s, out int px, out int py)) { x = px; y = py; Stats.FromPen++; }
-        else { if (!GetCursorPos(out POINT p)) return; x = p.X; y = p.Y; }
+        else
+        {
+            bool cursor = GetCursorPos(out POINT p);
+            if (cursor) PenPosition.Learn(_s, p.X, p.Y); // see Overlay.Present
+            if (PenPosition.TryGet(_s, out int px, out int py)) { x = px; y = py; Stats.FromPen++; }
+            else if (cursor) { x = p.X; y = p.Y; }
+            else return;
+        }
 
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double dt = (now - _lastMoveTs) / (double)System.Diagnostics.Stopwatch.Frequency;

@@ -9,10 +9,11 @@ namespace GhostPen;
 /// that take pen input themselves (Chrome and other Chromium apps, OneNote) keep the cursor where it was, so an
 /// overlay at the cursor freezes there (GitHub issue 4).
 /// The report's X and Y are mapped with the screen area Windows itself maps that pen device to
-/// (<c>GetPointerDeviceRects</c>), so the result is where Windows puts the pen. Falls back to the cursor when the
-/// report has no X and Y (Wacom's own reports), the device isn't a Windows pointer device, or the display is rotated.
+/// (<c>GetPointerDeviceRects</c>), so the result is where Windows puts the pen. A device Windows doesn't map (Wacom's
+/// own reports) gets a mapping learned from the cursor instead (PenPosition.Learned.cs). Falls back to the cursor when
+/// the report has no X and Y, the display is rotated, or no mapping is known yet.
 /// </summary>
-static unsafe class PenPosition
+static unsafe partial class PenPosition
 {
     sealed class Map
     {
@@ -34,10 +35,8 @@ static unsafe class PenPosition
         if (now - s.LastReportTick > 200) return false;
         IntPtr dev = s.PositionDevice;
         if (dev != s.DeviceHandle) return false; // another device has the pen now
-        var m = _map;
-        // Looked up again every 2 s, which also catches display changes.
-        if (m == null || m.Device != dev || now - m.CheckedAt > 2000) _map = m = Lookup(dev, now);
-        if (!m.Ok) return false;
+        var m = MapFor(dev, now);
+        if (!m.Ok) return TryLearned(s, out x, out y);
 
         int xMin = s.XMin, xMax = s.XMax, yMin = s.YMin, yMax = s.YMax;
         if (xMax <= xMin || yMax <= yMin) return false;
@@ -47,6 +46,14 @@ static unsafe class PenPosition
         x = d.Left + (int)Math.Round(fx * (d.Right - d.Left - 1));
         y = d.Top + (int)Math.Round(fy * (d.Bottom - d.Top - 1));
         return true;
+    }
+
+    /// <summary>Windows' own mapping for the device; looked up again every 2 s, which also catches display changes.</summary>
+    static Map MapFor(IntPtr dev, long now)
+    {
+        var m = _map;
+        if (m == null || m.Device != dev || now - m.CheckedAt > 2000) _map = m = Lookup(dev, now);
+        return m;
     }
 
     static Map Lookup(IntPtr dev, long now)
@@ -76,13 +83,13 @@ static unsafe class PenPosition
                     Log.Write(m.Ok
                         ? $"Pen position from its reports: \"{info.productString}\" is mapped to screen {area}"
                         : $"Pen position: \"{info.productString}\" " + (rotated ? $"is on a rotated display ({info.displayOrientation})"
-                            : !hasArea ? "has no screen area" : $"is mapped to {area}, which isn't a monitor or the whole desktop ({screens})") + "; following the cursor");
+                            : !hasArea ? "has no screen area" : $"is mapped to {area}, which isn't a monitor or the whole desktop ({screens})") + "; learning its mapping from the cursor");
                 }
             }
             else if (_loggedFor != dev)
             {
                 _loggedFor = dev;
-                Log.Write("Pen position: the reporting device isn't a Windows pointer device; following the cursor");
+                Log.Write("Pen position: the reporting device isn't a Windows pointer device (Wacom's own reports, for one); learning its mapping from the cursor");
             }
         }
         catch (Exception e) { Log.Write("Pen position lookup failed: " + e.Message); }

@@ -48,8 +48,8 @@ The second byte of a `0xDC` report is its kind:
 | 0 | Report ID `0xDC` | |
 | 1 | Kind `0x1E` | |
 | 3 | Status bits | `0x80` entering proximity (data not valid yet), `0x40` in range and valid, `0x01` tip touching |
-| 4..6 | X (24-bit LE) | Max 52600. Not used |
-| 7..9 | Y (24-bit LE) | Max 29600. Not used |
+| 4..6 | X (24-bit LE) | Max 52600. Tablet units; the screen mapping is learned (section 4) |
+| 7..9 | Y (24-bit LE) | Max 29600. Tablet units; the screen mapping is learned (section 4) |
 | 10..11 | Pressure (LE) | 0..8191 |
 | 12..13 | Tilt X (signed 16-bit, degrees) | + = right |
 | 14..15 | Tilt Y (signed 16-bit, degrees) | + = toward the user |
@@ -127,11 +127,25 @@ Issue #4 (a VEIKK A15 V2 with OpenTabletDriver 0.6.8.1) is the first report of i
   OneNote) keep the cursor where it was, so the overlay froze there (issue #4; Krita and others hit the same).
   `Input/PenPosition.cs` maps the report's X and Y to the screen area Windows maps that pen device to
   (`GetPointerDevices` / `GetPointerDeviceRects`; the pointer device handle is the Raw Input handle), which
-  is where Windows puts the pen, so it still matches the tablet mapping. It uses the cursor for Wacom's
-  vendor reports (tablet units, mapped by Wacom's driver), a rotated display, and a screen area that isn't one
-  monitor or the whole desktop (only tested at 100% scaling, where they match). No API gives another
-  process the pen position: `WH_MOUSE_LL` sees only mouse input that Windows made, and
-  `RegisterPointerInputTarget` needs UI Access and takes the input away from apps.
+  is where Windows puts the pen, so it still matches the tablet mapping. It uses the cursor for a rotated
+  display, and a screen area that isn't one monitor or the whole desktop (only tested at 100% scaling, where
+  they match). No API gives another process the pen position: `WH_MOUSE_LL` sees only mouse input that
+  Windows made, and `RegisterPointerInputTarget` needs UI Access and takes the input away from apps.
+- **Wacom's vendor reports** carry X and Y in tablet units, and only Wacom's driver knows which part of the
+  screen the tablet covers (its own settings: screen area, tablet area, rotation, per-app mappings). Windows'
+  rectangles for the tablet's standard collections don't say, because the driver places the cursor itself.
+  Over Photoshop and other apps that take pen input themselves the cursor stops (reported while dragging out
+  of Photoshop and in ibis Paint), so following the cursor froze the pen there. `Input/PenPosition.Learned.cs`
+  learns the mapping from the cursor instead: whenever the pen rests and the cursor stopped together with it
+  (so Windows was moving it with the pen), the pen's X and Y and the cursor make one point. A least-squares fit
+  `screen = a + b·x + c·y` per axis (so a rotated tablet works too) is used once its points cover at least
+  300 × 200 px and agree within 2 px on average and 5 px at most; from then on the pen is drawn at its own
+  position. A cursor that stopped before the pen did is ignored, since that is the app holding it. If 4 new
+  points in a row (at different places) are more than 10 px off, the mapping changed: it is dropped and
+  learned again, following the cursor until then. The mapping is kept in `pen-position.txt` next to
+  `settings.json` with the device path, so it works from the start next time. In the driver's mouse
+  (relative) mode no fit agrees, so the cursor is used. Checked with simulated reports and cursor; the first
+  real test was on the Intuos Pro M (056A:03F7).
 - The window is transparent, topmost and click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED |
   WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`). It never takes focus; pen and mouse input pass through to the window
   below.
@@ -298,6 +312,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Input/PenInput.Reports.cs` | Decoding reports: Wacom vendor report and standard HID digitizer. **Start here to support another tablet** |
 | `Input/TabletInfo.cs` | The connected tablet's name |
 | `Input/PenPosition.cs` | The pen's screen position from its own reports, for apps where the cursor doesn't follow the pen |
+| `Input/PenPosition.Learned.cs` | The same for devices Windows doesn't map (Wacom's own reports): the mapping is learned from the cursor |
 | `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
 | `Drawing/PenShape.cs` | One object per pen style: the 3D outline (DIGITAL, SHARP) or the 2D one (FLAT), from `Assets/pen*.svg` |
 | `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |

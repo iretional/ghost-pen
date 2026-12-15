@@ -15,18 +15,25 @@ sealed unsafe partial class PenInput
     /// With the Wacom driver installed the tablet stops sending standard HID pen reports and
     /// sends these instead. Layout reverse-engineered on an Intuos Pro (056A:03F7):
     ///   [3] status: 0x80 = entering proximity, 0x40 = in range with valid data, 0x01 = tip down
-    ///   [4..6] X  [7..9] Y  [10..11] pressure 0..8191
+    ///   [4..6] X 0..~52600  [7..9] Y 0..~29600 (24-bit, tablet units)  [10..11] pressure 0..8191
     ///   [12..13] tilt X (deg, signed)  [14..15] tilt Y (deg, signed)
     ///   [20] hover distance (~0x18 touching .. ~0x78 at the edge of range, 0xFF = unknown)
     /// </summary>
-    void ParseWacomVendor(byte* r, uint len)
+    void ParseWacomVendor(IntPtr device, byte* r, uint len)
     {
         var s = State;
-        s.HasPosition = false; // Wacom's own X and Y are tablet units mapped by its driver: the cursor is used
         byte status = r[3];
         s.InRange = (status & 0x40) != 0;
+        s.HasPosition = false;
         if (s.InRange)
         {
+            // Tablet units, placed on the screen by Wacom's driver: PenPosition learns that mapping from the cursor.
+            // The ranges are the Intuos Pro M's; they only set how still "still" is when learning.
+            s.RawX = r[4] | (r[5] << 8) | (r[6] << 16);
+            s.RawY = r[7] | (r[8] << 8) | (r[9] << 16);
+            (s.XMin, s.XMax, s.YMin, s.YMax) = (0, 52600, 0, 29600);
+            s.PositionDevice = device;
+            s.HasPosition = true;
             double ntx = (short)(r[12] | (r[13] << 8)), nty = (short)(r[14] | (r[15] << 8));
             if (Stats.On && (ntx != s.TiltX || nty != s.TiltY)) Stats.TiltChanges++;
             s.TiltX = ntx;

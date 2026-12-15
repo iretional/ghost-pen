@@ -183,7 +183,7 @@ sealed unsafe partial class PenInput
                 byte* r = data + i * sizeHid;
                 bool pen = false;
                 if (dev.IsDigitizer) pen = ParseReport(dev, r, sizeHid);
-                else if (sizeHid >= 21 && r[0] == 0xDC && r[1] == 0x1E) { ParseWacomVendor(r, sizeHid); pen = true; }
+                else if (sizeHid >= 21 && r[0] == 0xDC && r[1] == 0x1E) { ParseWacomVendor(hDevice, r, sizeHid); pen = true; }
                 // Only a device that sent pen data counts as "the tablet" (TabletInfo): other reports on the
                 // same pages must not take its name.
                 if (pen) State.DeviceHandle = hDevice;
