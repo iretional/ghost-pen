@@ -125,13 +125,16 @@ whether it works or not. Both are useful.
 ## How it works
 
 - **Input:** Raw Input with `RIDEV_INPUTSINK` on HID digitizers (usage page 0x0D). It only listens, and never
-  opens a Wintab context, so it can't take pressure away from your drawing app.
+  opens a Wintab context (it only reads Wacom's mapping through Wintab), so it can't take pressure away from
+  your drawing app. It doesn't go through Windows Ink.
 - **Wacom vendor reports:** with the Wacom driver installed, the tablet sends its own report (page 0xFF00,
-  report 0xDC) instead of the standard one. Ghost Pen parses it for tilt, pressure and hover height. The byte
+  report 0xDC) instead of the standard one. Ghost Pen parses it for position, tilt, pressure and hover height. The byte
   layout was measured on an Intuos Pro (056A:03F7), so other models may differ (`PenInput.ParseWacomVendor`).
-- **Position:** the pen's own position from its reports, mapped to the screen the way Windows maps the pen,
-  when the reports carry one; otherwise the system cursor (`GetCursorPos`). Windows doesn't move the cursor
-  for a pen over apps that take pen input themselves (Chrome, OneNote), so the cursor alone isn't enough.
+- **Position:** the pen's own position from its reports, mapped to the screen the way Windows maps the pen;
+  for Wacom's own report, with the tablet area from Wacom's Wintab driver and the monitor the cursor shows the
+  tablet is mapped to. Otherwise the system cursor (`GetCursorPos`). Windows doesn't move the cursor for a pen
+  over apps that take pen input themselves (Photoshop while dragging out of it, Chrome, OneNote), so the
+  cursor alone isn't enough.
 - **Drawing:** SkiaSharp, into a transparent, click-through, layered Win32 window.
 - **Settings window:** Avalonia 12.
 - **macOS (alpha):** pen data from the tablet fields of mouse and tablet events (`NSEvent` monitors, which

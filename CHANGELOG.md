@@ -4,7 +4,7 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
-## Unreleased
+## 0.2.4 (2026-12-15)
 
 ### New
 
@@ -23,12 +23,15 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
 
 ### Fixed
 
-- **Pen stuck where the cursor stops, with the Wacom driver.** Over apps that take pen input themselves
-  (dragging out of Photoshop, ibis Paint, Chrome) the cursor stops, and Ghost Pen stopped with it while the
-  tilt kept changing. Wacom's own reports carry the pen position in tablet units; Ghost Pen now places them
-  itself, with the tablet area from Wacom's driver (read from its Wintab driver, without opening a tablet
-  context), so the pen follows its own position everywhere. Which screen the tablet is mapped to is taken from
-  the cursor whenever the cursor moves with the pen, so switching displays with a tablet button works too.
+- **Pen not following the real pen, with the Wacom driver.** Ghost Pen followed the mouse cursor, and over
+  apps that take pen input themselves (dragging out of Photoshop, ibis Paint, Chrome) the cursor stops, so
+  the drawn pen froze there while its tilt kept changing. Now Ghost Pen reads the pen's position from the
+  tablet's own reports, as it already did for tilt and pressure, and places it on screen itself with the
+  tablet area from Wacom's driver (read through Wintab without opening a tablet context, so drawing apps keep
+  their input). It doesn't go through Windows Ink, and it no longer depends on where apps leave the cursor:
+  the cursor is only used to see which monitor the tablet is mapped to, so switching displays with a tablet
+  button works too. Checked on a Wacom Intuos Pro M with two monitors, switching between them with a tablet
+  button; not yet with Windows Ink turned off in Wacom's settings.
 
 ## 0.2.3 (2026-12-15)
 
