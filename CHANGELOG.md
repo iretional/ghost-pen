@@ -4,6 +4,15 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
+## Unreleased
+
+### Fixed
+
+- **Two pens after starting Ghost Pen again.** Closing the window only hides Ghost Pen to the tray, so
+  starting it again started a second copy, and each copy drew its own pen. Now the copy that is already
+  running shows its settings window, and the new start exits (a sign-in start just exits). This holds for
+  any copy of the exe. Windows only; on macOS the system already keeps one copy of the app.
+
 ## 0.2.2 (2026-12-15)
 
 ### New

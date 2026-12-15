@@ -227,6 +227,14 @@ confirmed.
 Closing the settings window (X, Alt+F4, Esc) doesn't quit; it hides to the tray and leaves the taskbar.
 Quit from the ☰ menu or by right-clicking the tray icon → Quit.
 
+Only one Ghost Pen runs per Windows session (`Services/SingleInstance.cs`, since 0.2.3): the first start holds
+the mutex `Local\GhostPen.Running` for its whole life and waits on the event `Local\GhostPen.ShowSettings`.
+A later start (any copy of the exe) sets the event, which makes the running copy show its settings window,
+writes one line to the log and exits before `Log.Reset()`, so the running copy's log is kept. A `--tray`
+start (sign-in) only exits. Developer runs (`--snapshot`, `--uisnapshot`, `--bench`, `--export-icon`) skip
+the check, so they work next to an installed copy. Before this, a user who closed the window and started the
+exe again got a second copy and two pens.
+
 ## 8. Code map
 
 Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything is in the `GhostPen` folder:
@@ -256,6 +264,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Services/Hotkey.cs` | `KeyCombo` (a shortcut, parsing and display) and `GlobalHotkey` (registering it with the system) |
 | `Services/Shell.cs` | Opens links, files and folders |
 | `Services/ProblemReport.cs` | ☰ → REPORT A PROBLEM: the prefilled bug report |
+| `Services/SingleInstance.cs` | One Ghost Pen at a time: a second start shows the running copy's settings window and exits |
 | `Ui/Ui.cs` | Colors, fonts, icons and text styles of the settings window |
 | `Ui/SettingsWindow.cs` | The window, page switching, header, ☰ menu, update button |
 | `Ui/SettingsWindow.Main.cs`, `.Shortcuts.cs`, `.Advanced.cs`, `.About.cs` | One file per page |

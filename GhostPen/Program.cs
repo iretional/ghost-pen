@@ -23,6 +23,11 @@ static class Program
     static void Main(string[] args)
     {
         Args = args;
+        // One Ghost Pen at a time (SingleInstance). Developer runs (--snapshot, --uisnapshot, --bench,
+        // --export-icon) are exempt, so they work next to an installed copy. Checked before Log.Reset(), so a
+        // second start doesn't wipe the running copy's log.
+        bool tool = Has("--snapshot") || Has("--uisnapshot") || Has("--bench") || Has("--export-icon");
+        if (!tool && !SingleInstance.Claim()) return;
         Log.Reset();
         Settings.Load();
         Stats.On = Has("--bench") || Has("--stats") || Settings.Current.LogPerformance;
@@ -92,6 +97,8 @@ sealed class App : Application
             // The show / hide shortcut (Shortcuts page). If another app has the keys, the page says so.
             GlobalHotkey.Pressed += () => Dispatcher.UIThread.Post(Settings.TogglePen);
             GlobalHotkey.Set(KeyCombo.Parse(Settings.Current.ToggleShortcut));
+            // Windows: starting the exe again shows this copy's settings window instead of a second pen.
+            SingleInstance.OnShowRequested(() => Dispatcher.UIThread.Post(() => { Log.Write("Started again: showing the settings window"); ShowSettings(); }));
             // macOS: clicking the Dock icon opens the settings again.
             if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
                 activatable.Activated += (_, e) => { if (e.Kind == ActivationKind.Reopen) ShowSettings(); };
