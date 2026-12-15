@@ -1,110 +1,155 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace GhostPen;
 
 /// <summary>
-/// Where Wacom's driver puts the pen on screen, for Wacom's own reports: their X and Y are tablet units, and the
-/// driver's mapping (its Mapping settings: screen area, tablet area) is in its Wintab system context. Ghost Pen reads
-/// it with <c>WTInfo</c> from wintab32.dll, which the driver installs. No Wintab context is opened, so no app's tablet
-/// input changes. A read takes about 0.6 ms, so it is done on a thread-pool thread every 2 s, which also picks up
-/// changes made in Wacom's settings.
-/// The cursor checks it: each time the pen rests with the cursor following it (see Learn), the two are compared. If
-/// they are far apart at most of the last few rests (a rotated tablet, which the context doesn't show, or a mapping
-/// for one app only), the mapping learned from the cursor (PenPosition.Learned.cs) or the cursor is used instead,
-/// until the driver's mapping changes.
+/// Where Wacom's driver puts the pen on screen, for Wacom's own reports: their X and Y are tablet units, and only the
+/// driver knows which screen area the tablet covers right now.
+/// The tablet area comes from the driver's Wintab system context (<c>WTInfo</c> from wintab32.dll, which the driver
+/// installs; no Wintab context is opened, so no app's tablet input changes). Its screen area there is not enough:
+/// with a tablet button set to switch displays, or per-app mappings, the driver maps the tablet to one monitor and
+/// then another, while the context keeps saying the whole desktop. So the screen area is picked from the candidates
+/// (each monitor, the whole desktop, the context's area, each also turned around for a left-handed tablet) by the
+/// cursor: on frames where Windows moves the cursor, it is where the driver put the pen, and the candidate that puts
+/// the pen there is the one in use. The position itself always comes from the pen's reports, so it keeps following
+/// where the cursor stops (apps that take pen input themselves, such as Photoshop or ibis Paint); the cursor only
+/// says which screen. Wintab and the monitors are read every 2 s on a thread-pool thread (a read takes about 0.6 ms).
 /// </summary>
 static unsafe partial class PenPosition
 {
-    const double WacomWrongBy = 40; // px
+    const double MatchPx = 20;      // the cursor within this of a candidate's position: that candidate fits
+    const double OffPx = 60;        // the one in use this far off: it no longer fits
+    const int SwitchAfter = 3;      // frames in a row (2 for the first pick)
 
-    sealed class WacomMap
+    sealed class TabletArea
     {
-        public double InX, InY, InW, InH;     // tablet area, in report units (Y from the top, as in the reports)
-        public double OutX, OutY, OutW, OutH; // screen area, physical pixels
-        public int MaxX, MaxY;                // the tablet, in report units
-        public string Text = "";
+        public double X, Y, W, H; // in report units, Y from the top as in the reports
+        public int MaxX, MaxY;
     }
 
-    static volatile WacomMap? _wacom;
+    sealed class ScreenArea
+    {
+        public string Name = "";
+        public RECT R;
+        public bool TurnedAround;
+    }
+
+    static volatile TabletArea? _tablet;   // null: Wintab not read yet, missing, or in mouse mode
+    static volatile bool _mouseMode, _wintabMissing;
+    static volatile ScreenArea[] _screens = Array.Empty<ScreenArea>();
+    static RECT? _sysArea;
     static Timer? _wacomTimer;
     static delegate* unmanaged<uint, uint, void*, uint> _wtInfo;
-    static bool _wintabMissing;
-    static string? _wacomLogged, _wacomWrong;
-    static readonly Queue<double> _wacomErrors = new();
-    static int _wacomChecks;
+    static string? _wintabLogged;
 
-    /// <summary>Wacom's mapping, or null when there is none or the cursor showed it to be wrong.</summary>
-    static WacomMap? Wacom()
+    // Overlay thread only.
+    static ScreenArea? _screen, _switchTo;
+    static ScreenArea[]? _screensSeen;
+    static int _streak, _switchesLogged, _lastCx = int.MinValue, _lastCy;
+
+    static void StartWacom() => _wacomTimer ??= new Timer(_ => ReadWacom(), null, 0, 2000);
+
+    /// <summary>The tablet area, or, without Wintab, the whole tablet as the reports give it. Null in mouse mode.</summary>
+    static TabletArea? Tablet(PenState s)
     {
-        // Started on first use, off the overlay thread: loading wintab32.dll can take a moment.
-        _wacomTimer ??= new Timer(_ => ReadWacom(), null, 0, 2000);
-        var m = _wacom;
-        return m != null && m.Text != _wacomWrong ? m : null;
+        StartWacom();
+        if (_mouseMode) return null;
+        var t = _tablet;
+        if (t != null || !_wintabMissing) return t;
+        return new TabletArea { X = s.XMin, Y = s.YMin, W = s.XMax - s.XMin, H = s.YMax - s.YMin, MaxX = s.XMax, MaxY = s.YMax };
     }
 
     static bool TryWacom(PenState s, out int x, out int y)
     {
         x = y = 0;
-        var m = Wacom();
-        if (m == null || s.RawX > m.MaxX + 16 || s.RawY > m.MaxY + 16) return false; // not this tablet
-        var (px, py) = Place(m, s.RawX, s.RawY);
+        var t = Tablet(s);
+        var a = _screen;
+        if (t == null || a == null || s.RawX > t.MaxX + 16 || s.RawY > t.MaxY + 16) return false;
+        var (px, py) = Place(t, a, s.RawX, s.RawY);
         x = (int)Math.Round(px);
         y = (int)Math.Round(py);
         return true;
     }
 
     /// <summary>Like the cursor, the pen stops at the edge of the screen area when it leaves the tablet area.</summary>
-    static (double X, double Y) Place(WacomMap m, double rx, double ry)
+    static (double X, double Y) Place(TabletArea t, ScreenArea a, double rx, double ry)
     {
-        double fx = Math.Clamp((rx - m.InX) / m.InW, 0, 1), fy = Math.Clamp((ry - m.InY) / m.InH, 0, 1);
-        return (m.OutX + fx * (m.OutW - Math.Sign(m.OutW)), m.OutY + fy * (m.OutH - Math.Sign(m.OutH)));
+        double fx = Math.Clamp((rx - t.X) / t.W, 0, 1), fy = Math.Clamp((ry - t.Y) / t.H, 0, 1);
+        if (a.TurnedAround) { fx = 1 - fx; fy = 1 - fy; }
+        return (a.R.Left + fx * (a.R.Right - a.R.Left - 1), a.R.Top + fy * (a.R.Bottom - a.R.Top - 1));
     }
 
-    /// <summary>Called by Learn at each rest where the cursor followed the pen: the cursor is where the driver put it.</summary>
-    static void CheckWacom(PenState s, int rx, int ry, int cx, int cy)
+    /// <summary>
+    /// Called by the overlay once a frame with the cursor (physical pixels): picks the screen area the driver maps the
+    /// tablet to. Only for devices Windows itself doesn't map.
+    /// </summary>
+    public static void Watch(PenState s, int cx, int cy)
     {
-        var m = Wacom();
-        if (m == null) return;
-        var (px, py) = Place(m, rx, ry);
-        double err = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
-        if (_wacomChecks++ < 6)
-            Log.Write($"Pen position check: Wacom's mapping puts the pen at {px:F0},{py:F0}, the cursor is at {cx},{cy}: {err:F0} px apart (tilt {s.TiltX:F0},{s.TiltY:F0})");
-        _wacomErrors.Enqueue(err);
-        if (_wacomErrors.Count > 5) _wacomErrors.Dequeue();
-        if (_wacomErrors.Count(e => e > WacomWrongBy) < 3) return;
-        _wacomWrong = m.Text;
-        _wacomErrors.Clear();
-        Log.Write($"Pen position: the cursor is more than {WacomWrongBy} px from where Wacom's mapping puts the pen at 3 of the last 5 rests; " +
-                  "not using that mapping (learning one from the cursor instead) until it changes");
+        if (!OperatingSystem.IsWindows() || !s.HasPosition || !s.InRange) return;
+        long now = Environment.TickCount64;
+        if (now - s.LastReportTick > 100 || s.PositionDevice != s.DeviceHandle) return;
+        if (MapFor(s.PositionDevice, now).Ok) return; // Windows maps it
+        var t = Tablet(s);
+        var screens = _screens;
+        if (!ReferenceEquals(screens, _screensSeen))
+        {
+            // Read again (monitors changed): keep the one in use if it is still there.
+            _screensSeen = screens;
+            var name = _screen?.Name;
+            _screen = name == null ? null : Array.Find(screens, a => a.Name == name);
+            _switchTo = null; _streak = 0;
+        }
+        bool moved = cx != _lastCx || cy != _lastCy;
+        _lastCx = cx; _lastCy = cy;
+        // Only frames where Windows moved the cursor say anything: with the pen in range, the driver put it there (or
+        // an app let go of it, which also puts it at the pen). A cursor an app holds still says nothing.
+        if (!moved || t == null || screens.Length == 0) return;
+
+        ScreenArea? best = null;
+        double bestErr = double.MaxValue, nowErr = double.MaxValue;
+        foreach (var a in screens)
+        {
+            var (px, py) = Place(t, a, s.RawX, s.RawY);
+            double e = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+            if (e < bestErr) { best = a; bestErr = e; }
+            if (a == _screen) nowErr = e;
+        }
+        // Another area fits and the one in use doesn't (where two areas overlap, both fit: nothing to decide).
+        if (best == null || best == _screen || bestErr > MatchPx || (_screen != null && nowErr <= OffPx)) { _streak = 0; _switchTo = null; return; }
+        if (best != _switchTo) { _switchTo = best; _streak = 0; }
+        if (++_streak < (_screen == null ? SwitchAfter - 1 : SwitchAfter)) return;
+        _screen = best; _switchTo = null; _streak = 0;
+        if (_switchesLogged++ < 20)
+            Log.Write($"Pen position: Wacom's driver maps the tablet to {best.Name} (the cursor is {bestErr:F0} px from there)" +
+                      (_switchesLogged == 20 ? "; further changes aren't logged" : ""));
     }
 
     static void ReadWacom()
     {
         try
         {
-            if (_wintabMissing) return;
-            if (_wtInfo == null)
-            {
-                if (!NativeLibrary.TryLoad("wintab32.dll", out var lib) || !NativeLibrary.TryGetExport(lib, "WTInfoW", out var fn))
-                {
-                    _wintabMissing = true;
-                    _wacomTimer?.Dispose();
-                    Log.Write("Pen position: Wacom's Wintab driver (wintab32.dll) isn't installed; learning the mapping from the cursor");
-                    return;
-                }
-                _wtInfo = (delegate* unmanaged<uint, uint, void*, uint>)fn;
-            }
-            Publish(Read(out string why), why);
+            ReadWintab();
+            _screens = Screens(_tablet == null ? null : _sysArea);
         }
-        catch (Exception e) { Publish(null, "reading it failed: " + e.Message); }
+        catch (Exception e) { Log.Write("Pen position: reading Wacom's mapping failed: " + e.Message); }
     }
 
-    static WacomMap? Read(out string why)
+    static void ReadWintab()
     {
+        if (_wintabMissing) return;
+        if (_wtInfo == null)
+        {
+            if (!NativeLibrary.TryLoad("wintab32.dll", out var lib) || !NativeLibrary.TryGetExport(lib, "WTInfoW", out var fn))
+            {
+                _wintabMissing = true;
+                Log.Write("Pen position: Wacom's Wintab driver (wintab32.dll) isn't installed; taking the whole tablet as the area");
+                return;
+            }
+            _wtInfo = (delegate* unmanaged<uint, uint, void*, uint>)fn;
+        }
         // Larger than any of the structures read, in case a driver writes more than the documented size.
         byte* buf = stackalloc byte[2048];
         uint devices = 0;
@@ -123,39 +168,59 @@ static unsafe partial class PenPosition
             bool plugged = _wtInfo(WTI_DEVICES + d, DVC_PNPID, buf) >= 2 && *(char*)buf != '\0';
             if (best < 0 || (plugged && !bestPlugged)) (best, bestPlugged, bx, by) = ((int)d, plugged, ax, ay);
         }
-        why = "no tablet";
-        if (best < 0) return null;
-        why = "no system context";
-        if (_wtInfo(WTI_DSCTXS + (uint)best, 0, buf) < sizeof(WtContext) && _wtInfo(WTI_DEFSYSCTX, 0, buf) < sizeof(WtContext)) return null;
-        var c = *(WtContext*)buf;
-        why = "the pen is in mouse mode";
-        if (c.SysMode != 0) return null;
-        why = "the area is empty";
-        if (c.InExtX == 0 || c.InExtY == 0 || c.SysExtX == 0 || c.SysExtY == 0) return null;
-        int maxX = bx.Max + 1, maxY = by.Max + 1;
-        int inH = Math.Abs(c.InExtY);
-        var m = new WacomMap
+        TabletArea? t = null;
+        RECT? sys = null;
+        string text;
+        bool mouse = false;
+        if (best < 0) text = "no tablet";
+        else if (_wtInfo(WTI_DSCTXS + (uint)best, 0, buf) < sizeof(WtContext) && _wtInfo(WTI_DEFSYSCTX, 0, buf) < sizeof(WtContext)) text = "no system context";
+        else
         {
-            // Wintab counts tablet Y from the bottom; the reports count it from the top.
-            InX = c.InOrgX, InY = maxY - c.InOrgY - inH, InW = c.InExtX, InH = inH,
-            OutX = c.SysOrgX, OutY = c.SysOrgY, OutW = c.SysExtX, OutH = c.SysExtY,
-            MaxX = maxX, MaxY = maxY,
-        };
-        m.Text = $"tablet area {m.InX},{m.InY} size {m.InW} × {m.InH} of {maxX} × {maxY} to screen {m.OutX},{m.OutY} size {m.OutW} × {m.OutH}";
-        why = "";
-        return m;
+            var c = *(WtContext*)buf;
+            int maxX = bx.Max + 1, maxY = by.Max + 1, inH = Math.Abs(c.InExtY);
+            if (c.SysMode != 0) { mouse = true; text = "the pen is in mouse mode: following the cursor"; }
+            else if (c.InExtX == 0 || inH == 0) text = "the tablet area is empty";
+            else
+            {
+                // Wintab counts tablet Y from the bottom; the reports count it from the top.
+                t = new TabletArea { X = c.InOrgX, Y = maxY - c.InOrgY - inH, W = c.InExtX, H = inH, MaxX = maxX, MaxY = maxY };
+                sys = new RECT { Left = c.SysOrgX, Top = c.SysOrgY, Right = c.SysOrgX + c.SysExtX, Bottom = c.SysOrgY + c.SysExtY };
+                text = $"tablet area {t.X},{t.Y} size {t.W} × {t.H} of {maxX} × {maxY}; its screen area says {c.SysOrgX},{c.SysOrgY} size {c.SysExtX} × {c.SysExtY}";
+            }
+        }
+        _mouseMode = mouse;
+        _sysArea = sys;
+        var old = _tablet;
+        if (t == null || old == null || t.X != old.X || t.Y != old.Y || t.W != old.W || t.H != old.H || t.MaxX != old.MaxX) _tablet = t;
+        if (text != _wintabLogged)
+        {
+            _wintabLogged = text;
+            Log.Write("Pen position, Wacom's driver: " + text);
+        }
     }
 
-    static void Publish(WacomMap? m, string why)
+    /// <summary>The screen areas the driver may map the tablet to; the same array while nothing changed.</summary>
+    static ScreenArea[] Screens(RECT? sys)
     {
-        var old = _wacom;
-        if (m != null && old != null && m.Text == old.Text) return; // unchanged: keep the one the checks were made on
-        _wacom = m;
-        string text = m?.Text ?? why;
-        if (text == _wacomLogged) return;
-        _wacomLogged = text;
-        Log.Write(m != null ? $"Pen position from Wacom's driver: {m.Text}" : $"Pen position: no mapping from Wacom's driver ({why}); learning it from the cursor");
+        var rects = new List<(string Name, RECT R)>
+        {
+            ("the whole desktop", new RECT { Left = GetSystemMetrics(76), Top = GetSystemMetrics(77), Right = GetSystemMetrics(76) + GetSystemMetrics(78), Bottom = GetSystemMetrics(77) + GetSystemMetrics(79) }),
+        };
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr dc, ref RECT r, IntPtr d) => { rects.Add(("the monitor", r)); return true; }, IntPtr.Zero);
+        if (sys is RECT s && s.Right > s.Left && s.Bottom > s.Top) rects.Add(("Wacom's screen area", s));
+        var list = new List<ScreenArea>();
+        foreach (var turned in new[] { false, true })
+            foreach (var (name, r) in rects)
+            {
+                if (r.Right <= r.Left || r.Bottom <= r.Top || list.Exists(a => Same(a.R, r) && a.TurnedAround == turned)) continue;
+                list.Add(new ScreenArea { Name = $"{name} {r.Left},{r.Top} to {r.Right},{r.Bottom}" + (turned ? ", turned around" : ""), R = r, TurnedAround = turned });
+            }
+        var old = _screens;
+        if (old.Length == list.Count && list.TrueForAll(a => Array.Exists(old, o => o.Name == a.Name))) return old;
+        return list.ToArray();
     }
+
+    static bool Same(RECT a, RECT b) => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 
     const uint WTI_INTERFACE = 1, IFC_NDEVICES = 7, WTI_DEFSYSCTX = 4, WTI_DEVICES = 100, WTI_DSCTXS = 500;
     const uint DVC_X = 12, DVC_Y = 13, DVC_PNPID = 19;

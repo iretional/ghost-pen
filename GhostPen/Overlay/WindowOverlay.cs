@@ -127,7 +127,7 @@ sealed class WindowOverlay
         else
         {
             bool cursor = GetCursorPos(out POINT p);
-            if (cursor) PenPosition.Learn(_s, p.X, p.Y); // see Overlay.Present
+            if (cursor) PenPosition.Watch(_s, p.X, p.Y); // see Overlay.Present
             if (PenPosition.TryGet(_s, out int px, out int py)) { x = px; y = py; Stats.FromPen++; }
             else if (cursor) { x = p.X; y = p.Y; }
             else return;

@@ -10,9 +10,8 @@ namespace GhostPen;
 /// overlay at the cursor freezes there (GitHub issue 4).
 /// The report's X and Y are mapped with the screen area Windows itself maps that pen device to
 /// (<c>GetPointerDeviceRects</c>), so the result is where Windows puts the pen. Wacom's own reports, which Windows
-/// doesn't map, use the mapping of Wacom's driver (PenPosition.Wacom.cs), or else one learned from the cursor
-/// (PenPosition.Learned.cs). Falls back to the cursor when the report has no X and Y, the display is rotated, or no
-/// mapping is known.
+/// doesn't map, use the tablet area of Wacom's driver and the screen area the cursor shows (PenPosition.Wacom.cs).
+/// Falls back to the cursor when the report has no X and Y, the display is rotated, or no mapping is known yet.
 /// </summary>
 static unsafe partial class PenPosition
 {
@@ -37,7 +36,7 @@ static unsafe partial class PenPosition
         IntPtr dev = s.PositionDevice;
         if (dev != s.DeviceHandle) return false; // another device has the pen now
         var m = MapFor(dev, now);
-        if (!m.Ok) return TryWacom(s, out x, out y) || TryLearned(s, out x, out y);
+        if (!m.Ok) return TryWacom(s, out x, out y);
 
         int xMin = s.XMin, xMax = s.XMax, yMin = s.YMin, yMax = s.YMax;
         if (xMax <= xMin || yMax <= yMin) return false;
@@ -84,13 +83,13 @@ static unsafe partial class PenPosition
                     Log.Write(m.Ok
                         ? $"Pen position from its reports: \"{info.productString}\" is mapped to screen {area}"
                         : $"Pen position: \"{info.productString}\" " + (rotated ? $"is on a rotated display ({info.displayOrientation})"
-                            : !hasArea ? "has no screen area" : $"is mapped to {area}, which isn't a monitor or the whole desktop ({screens})") + "; using the mapping of the tablet's driver or one learned from the cursor");
+                            : !hasArea ? "has no screen area" : $"is mapped to {area}, which isn't a monitor or the whole desktop ({screens})") + "; following the cursor");
                 }
             }
             else if (_loggedFor != dev)
             {
                 _loggedFor = dev;
-                Log.Write("Pen position: the reporting device isn't a Windows pointer device (Wacom's own reports, for one); using the mapping of Wacom's driver or one learned from the cursor");
+                Log.Write("Pen position: the reporting device isn't a Windows pointer device (Wacom's own reports, for one); placing it with Wacom's mapping");
             }
         }
         catch (Exception e) { Log.Write("Pen position lookup failed: " + e.Message); }

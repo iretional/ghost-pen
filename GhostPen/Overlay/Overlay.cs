@@ -126,10 +126,10 @@ sealed unsafe class Overlay
         if (redraw || _drawn.IsEmpty) Draw(cfg, scale, len, margin);
 
         // The pen's own position when its reports carry one and its mapping to the screen is known (the cursor stays
-        // put over apps that take pen input themselves), else the cursor. The cursor also teaches PenPosition the
-        // mapping of devices Windows doesn't map (Wacom's own reports).
+        // put over apps that take pen input themselves), else the cursor. For Wacom's own reports, the cursor tells
+        // PenPosition which screen area the driver maps the tablet to.
         bool cursor = GetCursorPos(out POINT cur);
-        if (cursor) PenPosition.Learn(_s, cur.X, cur.Y);
+        if (cursor) PenPosition.Watch(_s, cur.X, cur.Y);
         POINT p;
         if (PenPosition.TryGet(_s, out int px, out int py)) { p = new POINT { X = px, Y = py }; Stats.FromPen++; }
         else if (cursor) p = cur;

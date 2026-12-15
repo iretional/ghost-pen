@@ -27,8 +27,8 @@ sealed unsafe partial class PenInput
         s.HasPosition = false;
         if (s.InRange)
         {
-            // Tablet units, placed on the screen by Wacom's driver: PenPosition learns that mapping from the cursor.
-            // The ranges are the Intuos Pro M's; they only set how still "still" is when learning.
+            // Tablet units, placed on the screen by Wacom's driver: PenPosition.Wacom.cs finds that mapping. The
+            // ranges are the Intuos Pro M's; Wintab gives the real ones (they're only used without it).
             s.RawX = r[4] | (r[5] << 8) | (r[6] << 16);
             s.RawY = r[7] | (r[8] << 8) | (r[9] << 16);
             (s.XMin, s.XMax, s.YMin, s.YMax) = (0, 52600, 0, 29600);
