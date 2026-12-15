@@ -4,7 +4,7 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
-## Unreleased
+## 0.2.2 (2026-12-15)
 
 ### New
 
@@ -16,6 +16,15 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
 
 - `PenShape` is now one object per style, read from `Assets/pen.svg`, `pen-sharp.svg` and `pen-flat.svg`
   (all on the same 91.42 × 700.44 artboard). `--snapshot` draws one row per style.
+
+### Checked
+
+- Windows 11 with the Wacom Intuos Pro M: builds without warnings. Pen pictures of all three styles at ten
+  tilts (`--snapshot`) and the settings window with the list open (`--uisnapshot`) look right. `--bench`
+  runs at 60 fps on about 5-6% of one core with each style (FLAT draws a slightly larger area). Drawing
+  with the pen in hand in each style hasn't been checked yet.
+- macOS: the same smoke test as 0.2.1, on a GitHub Actions Intel Mac without a tablet. The Apple Silicon
+  build has not been started, and pen input on a Mac is untested.
 
 ## 0.2.1 (2026-12-15)
 

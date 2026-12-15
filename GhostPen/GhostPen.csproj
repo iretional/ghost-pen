@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>GhostPen</AssemblyName>
     <RootNamespace>GhostPen</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <AssemblyTitle>Ghost Pen</AssemblyTitle>
     <Company>Ireh Choi</Company>
     <Product>Ghost Pen</Product>

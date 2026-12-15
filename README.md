@@ -6,7 +6,7 @@ recordings, so viewers can see how the pen is held, not just where the cursor go
 
 https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
-> **Status: early preview (0.2.1).** It works well on the one tablet it was built with, on Windows. I'm
+> **Status: early preview (0.2.2).** It works well on the one tablet it was built with, on Windows. I'm
 > looking for people to **test it on other tablets** and help **expand compatibility**. There is also a
 > **macOS alpha that has never been tested on a real Mac**. See [How you can help](#how-you-can-help).
 > What changed in each version: [CHANGELOG.md](CHANGELOG.md).
