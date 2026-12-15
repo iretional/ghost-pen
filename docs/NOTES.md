@@ -80,8 +80,12 @@ Issue #4 (a VEIKK A15 V2 with OpenTabletDriver 0.6.8.1) is the first report of i
   whole desktop), pressure and tilt there, but fills the tilt only when OpenTabletDriver's parser for the
   tablet reads tilt. Its configuration for the A15 V2 (`VEIKK/A15 V2.json`, `VeikkReportParser`) reads
   position, pressure and buttons only, so the tilt is always 0 (read in its source at v0.6.8.1; the A15 Pro
-  configuration uses `VeikkTiltReportParser` and has tilt). Ghost Pen can't show a tilt the driver doesn't
-  send.
+  configuration uses `VeikkTiltReportParser` and has tilt; `master` is the same). Ghost Pen can't show a tilt
+  the driver doesn't send. The tablet itself has tilt: its own pen device (`2FEB:0004 MI_01 Col01`) lists
+  tilt X/Y. Untested ideas: an OpenTabletDriver configuration override (a JSON file with the same `Name` in
+  `%LOCALAPPDATA%\OpenTabletDriver\Configurations` replaces the built-in one) with `VeikkTiltReportParser`,
+  which reads the same 13-byte report plus tilt in bytes 11 and 12; or no OpenTabletDriver, so the tablet's
+  own standard reports reach Ghost Pen.
 - The overlay froze over some apps: section 4.
 - The stats then counted tilt changes only on the Wacom path. Now every device's first pen report is logged
   with its raw tilt (`Pen reports from [n] VID:PID ColNN: ...`), and LOG PERFORMANCE adds a line per device
