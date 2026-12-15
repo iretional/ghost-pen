@@ -135,17 +135,29 @@ Issue #4 (a VEIKK A15 V2 with OpenTabletDriver 0.6.8.1) is the first report of i
   screen the tablet covers (its own settings: screen area, tablet area, rotation, per-app mappings). Windows'
   rectangles for the tablet's standard collections don't say, because the driver places the cursor itself.
   Over Photoshop and other apps that take pen input themselves the cursor stops (reported while dragging out
-  of Photoshop and in ibis Paint), so following the cursor froze the pen there. `Input/PenPosition.Learned.cs`
-  learns the mapping from the cursor instead: whenever the pen rests and the cursor stopped together with it
-  (so Windows was moving it with the pen), the pen's X and Y and the cursor make one point. A least-squares fit
-  `screen = a + b·x + c·y` per axis (so a rotated tablet works too) is used once its points cover at least
-  300 × 200 px and agree within 2 px on average and 5 px at most; from then on the pen is drawn at its own
-  position. A cursor that stopped before the pen did is ignored, since that is the app holding it. If 4 new
-  points in a row (at different places) are more than 10 px off, the mapping changed: it is dropped and
-  learned again, following the cursor until then. The mapping is kept in `pen-position.txt` next to
-  `settings.json` with the device path, so it works from the start next time. In the driver's mouse
-  (relative) mode no fit agrees, so the cursor is used. Checked with simulated reports and cursor; the first
-  real test was on the Intuos Pro M (056A:03F7).
+  of Photoshop and in ibis Paint), so following the cursor froze the pen there while its tilt kept changing.
+  - `Input/PenPosition.Wacom.cs` reads the driver's mapping from its **Wintab** system context: `WTInfo` from
+    wintab32.dll (installed with the driver), per device `WTI_DSCTXS + n`: `lcInOrg/lcInExt` (tablet area,
+    tablet units, Wintab counts Y from the bottom) and `lcSysOrg/lcSysExt` (screen area, physical pixels).
+    No context is opened, so no app's tablet input changes. The driver also lists tablets it has seen before:
+    the one plugged in has a non-empty `DVC_PNPID` (its serial number; an empty one comes back as 512 bytes
+    of zeros), and `DVC_X`/`DVC_Y` give its size (Intuos Pro M 056A:03F7: 52600 × 29600; the older entry
+    here was 44800 × 29600). `lcSysMode` 1 is mouse mode. A read takes about 0.6 ms, so it runs on a
+    thread-pool thread every 2 s. On this PC: tablet 0,0 52600 × 29600 to screen 0,0 2560 × 2880 (both
+    monitors).
+  - The cursor checks it: whenever the pen rests and the cursor stopped together with it (so Windows was moving
+    it with the pen), the two are compared (the first 6 are logged). If 3 of the last 5 are more than 40 px
+    apart (a rotated tablet, which the context doesn't show, or a per-app mapping), the driver's mapping isn't
+    used until it changes.
+  - Then `Input/PenPosition.Learned.cs` learns one from the same rests: a least-squares fit
+    `screen = a + b·x + c·y` per axis (so a rotated tablet works too), used once its points cover at least
+    300 × 200 px and agree within 2 px on average and 5 px at most. A cursor that stopped before the pen did is
+    ignored, since that is the app holding it. If 4 new points in a row (at different places) are more than
+    10 px off, it is dropped and learned again. It is kept in `pen-position.txt` next to `settings.json` with
+    the device path. Until either mapping is known, the cursor is used.
+  - The first build learned from the cursor only, and on the real tablet it hadn't learned anything after a
+    couple of minutes of use (so it still followed the cursor); the reason wasn't found. Checked with
+    simulated reports against this PC's real Wintab driver; not yet with the tablet in hand.
 - The window is transparent, topmost and click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED |
   WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`). It never takes focus; pen and mouse input pass through to the window
   below.
@@ -312,7 +324,8 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Input/PenInput.Reports.cs` | Decoding reports: Wacom vendor report and standard HID digitizer. **Start here to support another tablet** |
 | `Input/TabletInfo.cs` | The connected tablet's name |
 | `Input/PenPosition.cs` | The pen's screen position from its own reports, for apps where the cursor doesn't follow the pen |
-| `Input/PenPosition.Learned.cs` | The same for devices Windows doesn't map (Wacom's own reports): the mapping is learned from the cursor |
+| `Input/PenPosition.Wacom.cs` | The same for Wacom's own reports, with the mapping read from Wacom's Wintab driver and checked against the cursor |
+| `Input/PenPosition.Learned.cs` | Fallback for those: the mapping learned from the cursor |
 | `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
 | `Drawing/PenShape.cs` | One object per pen style: the 3D outline (DIGITAL, SHARP) or the 2D one (FLAT), from `Assets/pen*.svg` |
 | `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |

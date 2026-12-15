@@ -8,14 +8,15 @@ namespace GhostPen;
 
 /// <summary>
 /// The pen position for devices Windows doesn't map to the screen, mainly Wacom's own reports: their X and Y are
-/// tablet units, and only Wacom's driver knows which part of the screen the tablet covers. Ghost Pen learns it by
-/// watching the cursor while the cursor follows the pen (over the desktop and most windows): each time the pen rests
-/// for a moment, the pen's X and Y and the cursor make one point, and a straight-line fit through the points
-/// (<c>screen = a + b·x + c·y</c> for each screen axis, so a rotated tablet works too) gives the mapping. From then on
-/// the pen is drawn where its own reports say, so it keeps following where the cursor stops (apps that take pen input
-/// themselves, such as Photoshop, Chrome or ibis Paint). The mapping is kept in pen-position.txt next to
-/// settings.json, so it works from the start next time; when the cursor shows that it changed (another screen area in
-/// the driver's settings), it is learned again and the cursor is used until then.
+/// tablet units, and only Wacom's driver knows which part of the screen the tablet covers. Its own mapping is used
+/// first (PenPosition.Wacom.cs); this is for when there is none (no Wintab, mouse mode) or the cursor shows it to be
+/// wrong. Ghost Pen learns the mapping by watching the cursor while the cursor follows the pen (over the desktop and
+/// most windows): each time the pen rests for a moment, the pen's X and Y and the cursor make one point, and a
+/// straight-line fit through the points (<c>screen = a + b·x + c·y</c> for each screen axis, so a rotated tablet works
+/// too) gives the mapping. From then on the pen is drawn where its own reports say, so it keeps following where the
+/// cursor stops (apps that take pen input themselves, such as Photoshop, Chrome or ibis Paint). The mapping is kept in
+/// pen-position.txt next to settings.json, so it works from the start next time; when the cursor shows that it changed
+/// (another screen area in the driver's settings), it is learned again and the cursor is used until then.
 /// </summary>
 static partial class PenPosition
 {
@@ -74,6 +75,7 @@ static partial class PenPosition
         // One point per place: the pen has to move a little before the next one.
         if (!double.IsNaN(l.PickRx) && Math.Abs(rx - l.PickRx) + Math.Abs(ry - l.PickRy) < 0.02 * span) return;
         l.PickRx = rx; l.PickRy = ry;
+        CheckWacom(s, rx, ry, cx, cy);
 
         if (l.Ok)
         {

@@ -25,10 +25,10 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
 
 - **Pen stuck where the cursor stops, with the Wacom driver.** Over apps that take pen input themselves
   (dragging out of Photoshop, ibis Paint, Chrome) the cursor stops, and Ghost Pen stopped with it while the
-  tilt kept changing. Wacom's own reports carry the pen position in tablet units, but only Wacom's driver
-  knows which part of the screen the tablet covers. Ghost Pen now learns that from the cursor while the cursor
-  follows the pen (a few pauses over the desktop or most windows are enough), then draws the pen at its own
-  position everywhere. The mapping is kept for next time and learned again if the driver's settings change.
+  tilt kept changing. Wacom's own reports carry the pen position in tablet units; Ghost Pen now places them
+  with the tablet-to-screen mapping of Wacom's driver (read from its Wintab driver, without opening a tablet
+  context), so the pen follows its own position everywhere. The cursor only checks it: if they disagree at
+  most rests (a rotated tablet), a mapping learned from the cursor is used instead.
 
 ## 0.2.3 (2026-12-15)
 
