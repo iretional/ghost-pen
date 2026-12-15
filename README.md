@@ -101,7 +101,7 @@ proportionally more. To measure your own machine, run `GhostPen.exe --bench` and
 |---|---|
 | Wacom Intuos Pro M (PTH-660), Windows 11, Wacom driver installed | ✅ Tested |
 | Other Wacom tablets | ❓ Untested. Should work if the driver sends the same report format; may need small fixes |
-| Non-Wacom tablets (Huion, XP-Pen, Xencelabs, …) | ❓ Untested. Uses the standard HID digitizer path, which may or may not report tilt |
+| Non-Wacom tablets (Huion, XP-Pen, Xencelabs, …), OpenTabletDriver | ❓ Barely tested (one user report). Uses the standard HID digitizer path. Tilt shows only if the driver sends it; OpenTabletDriver doesn't for some tablets |
 | Windows Ink / Surface pens | ❓ Untested |
 | macOS 12 or later | ⚠️ Alpha, **never tested** with a tablet on a real Mac. Only started, without a tablet, on a GitHub Intel Mac test machine |
 | Linux | ❌ Not yet. Pen input and the overlay need Linux code |
@@ -129,7 +129,9 @@ whether it works or not. Both are useful.
 - **Wacom vendor reports:** with the Wacom driver installed, the tablet sends its own report (page 0xFF00,
   report 0xDC) instead of the standard one. Ghost Pen parses it for tilt, pressure and hover height. The byte
   layout was measured on an Intuos Pro (056A:03F7), so other models may differ (`PenInput.ParseWacomVendor`).
-- **Position:** the system cursor (`GetCursorPos`), so it always matches your tablet mapping.
+- **Position:** the pen's own position from its reports, mapped to the screen the way Windows maps the pen,
+  when the reports carry one; otherwise the system cursor (`GetCursorPos`). Windows doesn't move the cursor
+  for a pen over apps that take pen input themselves (Chrome, OneNote), so the cursor alone isn't enough.
 - **Drawing:** SkiaSharp, into a transparent, click-through, layered Win32 window.
 - **Settings window:** Avalonia 12.
 - **macOS (alpha):** pen data from the tablet fields of mouse and tablet events (`NSEvent` monitors, which

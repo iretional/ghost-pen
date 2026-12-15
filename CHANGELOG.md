@@ -22,6 +22,11 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
   can be anything (in #4, an old driver's). Now it shows the tablet itself, or "Virtual pen" when it can't
   find one. Tablets from VEIKK, Huion, XP-Pen and a few other makers are now recognized by their USB vendor
   id. Also, only a device that sent pen data counts as the tablet.
+- **Pen stuck over Chrome, Discord, Obsidian and OneNote** ([#4](../../issues/4)). Ghost Pen followed the
+  mouse cursor, but Windows doesn't move the cursor for a pen over apps that take pen input themselves. Now,
+  when the tablet's reports carry the pen position (tablets without the Wacom driver, and OpenTabletDriver's
+  Windows Ink output), Ghost Pen follows that position, placed on screen the way Windows places the pen.
+  Wacom tablets with the Wacom driver still follow the cursor.
 
 ### For developers
 
@@ -30,7 +35,12 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
   standard reports are counted too (the line says "tilt changes"). Each device's first pen report goes to the
   log with its raw tilt, and LOG PERFORMANCE adds one line per device each second: reports, how many said "in
   range", and the raw tilt range. So the next log tells "the tablet sends no tilt" from "Ghost Pen reads it
-  wrongly".
+  wrongly". In #4 the cause is OpenTabletDriver's configuration for the VEIKK A15 V2, which doesn't read
+  tilt.
+- The log lists Windows' pen devices with the screen area each is mapped to, and says where the pen position
+  comes from. LOG PERFORMANCE counts the frames placed at the pen's own position.
+- When several devices send pen reports, the one that has the pen wins: the others are ignored until 100 ms
+  after its last report.
 - A failed `UpdateLayeredWindow` (the call that moves and draws the pen) is now logged, in case the pen ever
   freezes on screen.
 

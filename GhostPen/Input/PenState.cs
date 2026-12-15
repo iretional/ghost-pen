@@ -17,7 +17,15 @@ sealed class PenState
     public double Hover = 0.25; // 0..1 height above the surface while hovering
     public long LastReportTick;
     public long ReportCount;
-    public IntPtr DeviceHandle; // raw input handle of the device that sent the last report
+    public IntPtr DeviceHandle; // raw input handle of the device that sent the last pen data
+
+    /// <summary>
+    /// X and Y from the last standard report (HID Generic Desktop X/Y, in the device's logical units), when the
+    /// device sends them. Mapped to the screen by the overlay when the cursor does not follow the pen.
+    /// </summary>
+    public bool HasPosition;
+    public IntPtr PositionDevice; // the device those X and Y came from
+    public int RawX, RawY, XMin, XMax, YMin, YMax;
 
     /// <summary>
     /// True when the system only sends events while the pen moves (macOS). Then a pause in reports does not

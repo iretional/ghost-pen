@@ -73,11 +73,35 @@ Not decoded yet:
 
 `PenInput.ParseReport` handles standard digitizer reports (no Wacom driver, other makers). **This path has
 never been tested with real data on the development machine**, because no standard reports arrive there.
-Issue #4 (a VEIKK A15 with OpenTabletDriver) is the first report of it in use: reports arrived, through
-OpenTabletDriver's virtual pen device (VMulti, `00FF:BACC`) rather than the tablet itself, but the shown tilt
-stayed at 0. Whether the tilt was 0 in the reports or read wrongly isn't known yet: the stats then counted
-tilt changes only on the Wacom path. Now every device's first pen report is logged with its raw tilt
-(`Pen reports from [n] VID:PID ColNN: ...`), and LOG PERFORMANCE adds a line per device each second.
+Issue #4 (a VEIKK A15 V2 with OpenTabletDriver 0.6.8.1) is the first report of it in use:
+
+- The reports came through OpenTabletDriver's virtual pen device (VMulti, `00FF:BACC`), not the tablet
+  itself. Its Windows Ink output (the VoiDPlugins "Windows Ink" plugin) writes X and Y (0..32767 over the
+  whole desktop), pressure and tilt there, but fills the tilt only when OpenTabletDriver's parser for the
+  tablet reads tilt. Its configuration for the A15 V2 (`VEIKK/A15 V2.json`, `VeikkReportParser`) reads
+  position, pressure and buttons only, so the tilt is always 0 (read in its source at v0.6.8.1; the A15 Pro
+  configuration uses `VeikkTiltReportParser` and has tilt). Ghost Pen can't show a tilt the driver doesn't
+  send.
+- The overlay froze over some apps: section 4.
+- The stats then counted tilt changes only on the Wacom path. Now every device's first pen report is logged
+  with its raw tilt (`Pen reports from [n] VID:PID ColNN: ...`), and LOG PERFORMANCE adds a line per device
+  each second.
+- More than one device can send pen reports (VMulti has two instances, and a tablet may also report on its
+  own). While one device has the pen in range, reports from the others are ignored until 100 ms after its
+  last report (`ActiveHoldMs`), and the first ignored one is logged.
+
+### 3.3.1 Other makers' drivers (from public sources, not tested)
+
+- Huion/Gaomon (`256C`), XP-Pen/UGEE (`28BD`) and VEIKK (`2FEB`) drivers switch the tablet to a vendor mode,
+  after which its standard pen interface goes quiet, and give Windows Ink a virtual HID pen device of their
+  own (a VMulti-like driver). Ghost Pen reads that device's standard reports like any other, so it doesn't
+  need to know the driver. Tilt, again, only if the driver writes it.
+- The vendor report layouts are in Linux (`drivers/hid/hid-uclogic-*.c`) and OpenTabletDriver
+  (`OpenTabletDriver.Configurations/Parsers`). Reading them would only help with no virtual device (Windows
+  Ink off in the driver), and some drivers bind an interface to WinUSB, which hides it from Raw Input.
+- `\\?\Microsoft HID RID\000D_0002` (VID/PID 0) on the development machine isn't a USB device (no
+  VID/PID, no interface GUID in its path). Windows lists it as a pen device too; nothing public says what
+  makes it.
 
 ### 3.4 Supporting another tablet
 
@@ -92,8 +116,18 @@ tilt changes only on the Wacom path. Now every device's first pen report is logg
 
 ## 4. Drawing on screen
 
-- The position is the **system cursor position (`GetCursorPos`)**, not tablet coordinates, so it always
-  matches the tablet mapping and monitor setup.
+- The position is the **pen's own position from its reports** when they carry X and Y, else the **system
+  cursor (`GetCursorPos`)**. The cursor alone isn't enough: Windows moves it for a pen only when the window
+  under the pen leaves pen input to Windows (`DefWindowProc` turns unhandled `WM_POINTER` messages into mouse
+  input). Apps that take pen input themselves (Chrome and Chromium apps such as Discord and Obsidian,
+  OneNote) keep the cursor where it was, so the overlay froze there (issue #4; Krita and others hit the same).
+  `Input/PenPosition.cs` maps the report's X and Y to the screen area Windows maps that pen device to
+  (`GetPointerDevices` / `GetPointerDeviceRects`; the pointer device handle is the Raw Input handle), which
+  is where Windows puts the pen, so it still matches the tablet mapping. It uses the cursor for Wacom's
+  vendor reports (tablet units, mapped by Wacom's driver), a rotated display, and a screen area that isn't one
+  monitor or the whole desktop (only tested at 100% scaling, where they match). No API gives another
+  process the pen position: `WH_MOUSE_LL` sees only mouse input that Windows made, and
+  `RegisterPointerInputTarget` needs UI Access and takes the input away from apps.
 - The window is transparent, topmost and click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED |
   WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`). It never takes focus; pen and mouse input pass through to the window
   below.
@@ -147,6 +181,8 @@ tilt changes only on the Wacom path. Now every device's first pen report is logg
 | Pen jumps somewhere else and comes back to the cursor | Asynchronous window moves from the input thread queued up and replayed stale positions | Move the window only from the drawing thread |
 | Tilt is choppy (regardless of smoothing) | Input was fine at 200 reports/s; the WPF layered window dropped frames (`--stats`: frame gaps up to 47 ms) | Rewrote drawing as its own thread + `UpdateLayeredWindow`; frame gaps a steady 18–19 ms |
 | `git clone` fails (Filename too long) | Long working folder path | `core.longpaths true` for the repo |
+| Pen stops over Chrome, Discord, OneNote (issue #4) | Those apps take pen input themselves, so Windows doesn't move the cursor | Pen position from its own reports (section 4) |
+| Tilt stays 0 with OpenTabletDriver (issue #4) | Its configuration for that tablet doesn't read tilt | Nothing in Ghost Pen (3.3) |
 
 The flicker and delay causes were inferred from logs and symptoms. After the fix the flicker was confirmed
 to be less; that the delay is gone wasn't confirmed.
@@ -257,6 +293,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Input/PenInput.cs` | Input thread, Raw Input registration, finding devices |
 | `Input/PenInput.Reports.cs` | Decoding reports: Wacom vendor report and standard HID digitizer. **Start here to support another tablet** |
 | `Input/TabletInfo.cs` | The connected tablet's name |
+| `Input/PenPosition.cs` | The pen's screen position from its own reports, for apps where the cursor doesn't follow the pen |
 | `Drawing/PenPainter.cs` | Draws the pen with SkiaSharp. Platform-independent: the overlay and the preview share it |
 | `Drawing/PenShape.cs` | One object per pen style: the 3D outline (DIGITAL, SHARP) or the 2D one (FLAT), from `Assets/pen*.svg` |
 | `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |

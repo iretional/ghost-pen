@@ -22,6 +22,7 @@ sealed unsafe partial class PenInput
     void ParseWacomVendor(byte* r, uint len)
     {
         var s = State;
+        s.HasPosition = false; // Wacom's own X and Y are tablet units mapped by its driver: the cursor is used
         byte status = r[3];
         s.InRange = (status & 0x40) != 0;
         if (s.InRange)
@@ -67,13 +68,13 @@ sealed unsafe partial class PenInput
             }
         }
 
-        if (TryValue(dev, UsagePressure, report, len, out int pr, out var pc))
+        if (TryValue(dev, PageDigitizer, UsagePressure, report, len, out int pr, out var pc))
         {
             s.Pressure = pc.LogMax > 0 ? Math.Clamp(pr / (double)pc.LogMax, 0, 1) : 0;
             any = true;
         }
-        if (TryValue(dev, UsageXTilt, report, len, out tx, out var txc) &&
-            TryValue(dev, UsageYTilt, report, len, out ty, out var tyc))
+        if (TryValue(dev, PageDigitizer, UsageXTilt, report, len, out tx, out var txc) &&
+            TryValue(dev, PageDigitizer, UsageYTilt, report, len, out ty, out var tyc))
         {
             double ntx = ToDegrees(tx, txc), nty = ToDegrees(ty, tyc);
             if (Stats.On && (ntx != s.TiltX || nty != s.TiltY)) Stats.TiltChanges++;
@@ -81,6 +82,17 @@ sealed unsafe partial class PenInput
             s.TiltY = nty;
             s.HasTilt = true;
             hasTilt = any = true;
+        }
+        if (any)
+        {
+            if (TryValue(dev, PageDesktop, UsageX, report, len, out int x, out var xc) &&
+                TryValue(dev, PageDesktop, UsageY, report, len, out int y, out var yc))
+            {
+                s.RawX = x; s.RawY = y; s.PositionDevice = dev.Handle;
+                s.XMin = xc.LogMin; s.XMax = xc.LogMax; s.YMin = yc.LogMin; s.YMax = yc.LogMax;
+                s.HasPosition = true;
+            }
+            else s.HasPosition = false;
         }
 
         if (any)
@@ -128,11 +140,11 @@ sealed unsafe partial class PenInput
         return maxAbs > 360 ? v / 100.0 : v; // hundredths of a degree vs. plain degrees
     }
 
-    bool TryValue(Device dev, ushort usage, byte* report, uint len, out int value, out ValueCap cap)
+    bool TryValue(Device dev, ushort page, ushort usage, byte* report, uint len, out int value, out ValueCap cap)
     {
         value = 0;
-        if (!dev.Caps.TryGetValue(usage, out cap!)) return false;
-        if (HidP_GetUsageValue(0, PageDigitizer, 0, usage, out uint raw, dev.Preparsed, report, len) != HidpSuccess)
+        if (!(page == PageDigitizer ? dev.Caps : dev.Desktop).TryGetValue(usage, out cap!)) return false;
+        if (HidP_GetUsageValue(0, page, 0, usage, out uint raw, dev.Preparsed, report, len) != HidpSuccess)
             return false;
         if (cap.LogMin < 0 && cap.BitSize is > 0 and < 32 && (raw & (1u << (cap.BitSize - 1))) != 0)
             raw |= ~0u << cap.BitSize; // sign-extend

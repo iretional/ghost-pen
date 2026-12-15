@@ -124,6 +124,7 @@ sealed class WindowOverlay
     {
         double x, y;
         if (Os.IsMac) { var p = MacNative.MouseLocation(); x = p.X; y = p.Y; }
+        else if (PenPosition.TryGet(_s, out int px, out int py)) { x = px; y = py; Stats.FromPen++; }
         else { if (!GetCursorPos(out POINT p)) return; x = p.X; y = p.Y; }
 
         long now = System.Diagnostics.Stopwatch.GetTimestamp();

@@ -11,7 +11,10 @@ namespace GhostPen;
 /// </summary>
 sealed unsafe partial class PenInput
 {
-    const ushort PageDigitizer = 0x0D;
+    const ushort PageDigitizer = 0x0D, PageDesktop = 0x01;
+    const ushort UsageX = 0x30, UsageY = 0x31;
+    /// <summary>While one device has the pen in range, reports from other devices are ignored for this long after its last report.</summary>
+    const long ActiveHoldMs = 100;
     const ushort UsagePressure = 0x30, UsageInRange = 0x32, UsageInvert = 0x3C, UsageXTilt = 0x3D,
                  UsageYTilt = 0x3E, UsageTip = 0x42, UsageEraser = 0x45;
     const int HidpSuccess = 0x00110000;
@@ -20,16 +23,18 @@ sealed unsafe partial class PenInput
 
     sealed class Device
     {
-        public IntPtr Preparsed;
+        public IntPtr Preparsed, Handle;
         public string Name = "";
         public string Label = "";   // short name for the log, e.g. "[2] 00FF:BACC Col04"
         public bool IsDigitizer;
         public bool Logged;         // its first pen report is in the log
-        public Dictionary<ushort, ValueCap> Caps = new();
+        public bool IgnoredLogged;  // its first ignored report is in the log
+        public Dictionary<ushort, ValueCap> Caps = new();   // digitizer page (pressure, tilt)
+        public Dictionary<ushort, ValueCap> Desktop = new(); // generic desktop page (X, Y)
 
         // Counted while LOG PERFORMANCE is on; written by the input thread, read and reset once a second by
         // the overlay thread (under StatsLock).
-        public int Reports, InRange, TiltChanges;
+        public int Reports, InRange, TiltChanges, Ignored;
         public bool SawTilt;
         public int TxMin = int.MaxValue, TxMax = int.MinValue, TyMin = int.MaxValue, TyMax = int.MinValue, LastTx, LastTy;
     }
@@ -50,10 +55,11 @@ sealed unsafe partial class PenInput
             var sb = new System.Text.StringBuilder();
             foreach (var d in Reporting)
             {
-                if (d.Reports == 0) continue;
+                if (d.Reports == 0 && d.Ignored == 0) continue;
                 string tilt = d.SawTilt ? $"raw tilt x {d.TxMin}..{d.TxMax} y {d.TyMin}..{d.TyMax}, {d.TiltChanges} changes" : "no tilt in reports";
-                sb.Append(sb.Length > 0 ? "\n" : "").Append($"   {d.Label}: {d.Reports} reports, {d.InRange} in range, {tilt}");
-                d.Reports = d.InRange = d.TiltChanges = 0;
+                string ignored = d.Ignored > 0 ? $", {d.Ignored} ignored (another device had the pen)" : "";
+                sb.Append(sb.Length > 0 ? "\n" : "").Append($"   {d.Label}: {d.Reports} reports, {d.InRange} in range, {tilt}{ignored}");
+                d.Reports = d.InRange = d.TiltChanges = d.Ignored = 0;
                 d.TxMin = d.TyMin = int.MaxValue; d.TxMax = d.TyMax = int.MinValue;
             }
             return sb.Length > 0 ? sb.ToString() : null;
@@ -93,6 +99,7 @@ sealed unsafe partial class PenInput
             SetWindowLongPtrW(hwnd, -4 /*GWLP_WNDPROC*/, Marshal.GetFunctionPointerForDelegate(_proc));
             Register(hwnd);
             LogDevices();
+            PenPosition.LogDevices();
             Log.Write("Tablet name: " + (TabletInfo.Find(State) ?? "(none)"));
             while (GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref m);
         })
@@ -135,6 +142,8 @@ sealed unsafe partial class PenInput
             if (dev == null) continue;
             foreach (var kv in dev.Caps)
                 Log.Write($"   value usage 0x{kv.Key:X2}: logical {kv.Value.LogMin}..{kv.Value.LogMax}, {kv.Value.BitSize} bits");
+            foreach (var kv in dev.Desktop)
+                Log.Write($"   position {(kv.Key == UsageX ? "X" : "Y")}: logical {kv.Value.LogMin}..{kv.Value.LogMax}, {kv.Value.BitSize} bits");
         }
     }
 
@@ -154,6 +163,21 @@ sealed unsafe partial class PenInput
             uint sizeHid = *(uint*)(p + headerSize), n = *(uint*)(p + headerSize + 4);
             byte* data = p + headerSize + 8;
             if (dev == null) return;
+            // Several devices can carry the same pen (the tablet and a virtual pen fed from it, or two virtual
+            // pens). One at a time: while the device that has the pen keeps it in range, the others are ignored,
+            // so a quiet "out of range" from one can't hide the pen the other is drawing.
+            var s = State;
+            if (hDevice != s.DeviceHandle && s.DeviceHandle != IntPtr.Zero && s.InRange
+                && Environment.TickCount64 - s.LastReportTick < ActiveHoldMs)
+            {
+                if (!dev.IgnoredLogged)
+                {
+                    dev.IgnoredLogged = true;
+                    Log.Write($"Reports from {dev.Label} ignored while another device has the pen ({dev.Name})");
+                }
+                if (Stats.On && dev.Logged) lock (StatsLock) dev.Ignored += (int)n;
+                return;
+            }
             for (uint i = 0; i < n; i++)
             {
                 byte* r = data + i * sizeHid;
@@ -178,7 +202,7 @@ sealed unsafe partial class PenInput
             IntPtr pp = Marshal.AllocHGlobal((int)size);
             if ((int)GetRawInputDeviceInfo(h, RIDI_PREPARSEDDATA, pp, ref size) > 0)
             {
-                dev = new Device { Preparsed = pp };
+                dev = new Device { Preparsed = pp, Handle = h };
                 ReadValueCaps(dev);
                 uint nameLen = 0;
                 GetRawInputDeviceInfo(h, RIDI_DEVICENAME, IntPtr.Zero, ref nameLen);
@@ -225,7 +249,8 @@ sealed unsafe partial class PenInput
             for (int i = 0; i < cnt; i++)
             {
                 byte* c = v + i * capSize;
-                if (*(ushort*)c != PageDigitizer) continue;
+                ushort capPage = *(ushort*)c;
+                if (capPage != PageDigitizer && capPage != PageDesktop) continue;
                 var cap = new ValueCap
                 {
                     BitSize = *(ushort*)(c + 18),
@@ -234,7 +259,9 @@ sealed unsafe partial class PenInput
                 };
                 bool isRange = c[12] != 0;
                 int uMin = *(ushort*)(c + 56), uMax = isRange ? *(ushort*)(c + 58) : uMin;
-                for (int us = uMin; us <= uMax; us++) dev.Caps[(ushort)us] = cap;
+                var into = capPage == PageDigitizer ? dev.Caps : dev.Desktop;
+                for (int us = uMin; us <= uMax; us++)
+                    if (capPage == PageDigitizer || us is UsageX or UsageY) into[(ushort)us] = cap;
             }
         }
     }

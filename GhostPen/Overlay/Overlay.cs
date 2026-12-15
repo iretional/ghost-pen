@@ -125,7 +125,11 @@ sealed unsafe class Overlay
         EnsureBuffer((int)Math.Ceiling(2 * (len + cfg.HoverLift * _dpi + margin + 3 * scale)));
         if (redraw || _drawn.IsEmpty) Draw(cfg, scale, len, margin);
 
-        if (!GetCursorPos(out POINT p)) return;
+        // The pen's own position when its reports carry one (the cursor stays put over apps that take pen input
+        // themselves), else the cursor.
+        POINT p;
+        if (PenPosition.TryGet(_s, out int px, out int py)) { p = new POINT { X = px, Y = py }; Stats.FromPen++; }
+        else if (!GetCursorPos(out p)) return;
         Lead(ref p);
         int c = _side / 2;
         var dst = new POINT { X = p.X + _drawn.Left - c, Y = p.Y + _drawn.Top - c };
