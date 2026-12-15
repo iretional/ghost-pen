@@ -4,6 +4,23 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
+## Unreleased
+
+### New
+
+- **Pen colors.** Two circles at the top right of the preview: FILL (the pen body) above STROKE (its
+  outline). Each opens a color picker beside it, with a color field, hue and opacity bars, a HEX field, an
+  opacity field in % and a row of presets. DEFAULT puts back the original colors: #2D3036 for the body and
+  #F5F5F5 at 86% for the outline.
+- **Manual tilting** (the checkbox at the right of VIEW ANGLE, off by default). When it is on, Ghost Pen
+  ignores the pen's own tilt and draws the pen at a fixed angle, set with the same slider: 0° and 180° lie
+  flat, 90° and 270° stand straight up. The view angle and the fixed angle are kept apart, so turning the
+  checkbox on and off changes neither.
+
+### Changed
+
+- VIEW ANGLE no longer says "90° = STRAIGHT DOWN" in its title; its ⓘ explains it.
+
 ## 0.2.3 (2026-12-15)
 
 ### New

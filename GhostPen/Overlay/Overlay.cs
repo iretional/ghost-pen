@@ -92,8 +92,8 @@ sealed unsafe class Overlay
     bool Step(out bool redraw)
     {
         bool visible = _m.Step(_dpi);
-        redraw = _dirty || Math.Abs(_m.Tx - _dTx) > 0.02 || Math.Abs(_m.Ty - _dTy) > 0.02 ||
-                 Math.Abs(_m.Pressure - _dPressure) > 0.002 || Math.Abs(_m.Lift - _dLift) > 0.1 || _s.Eraser != _dEraser;
+        bool tilt = !Settings.Current.ManualTilt && (Math.Abs(_m.Tx - _dTx) > 0.02 || Math.Abs(_m.Ty - _dTy) > 0.02); // MANUAL TILTING: tilt is not drawn
+        redraw = _dirty || tilt || Math.Abs(_m.Pressure - _dPressure) > 0.002 || Math.Abs(_m.Lift - _dLift) > 0.1 || _s.Eraser != _dEraser;
         return visible;
     }
 
@@ -157,10 +157,7 @@ sealed unsafe class Overlay
         var g = _surface!.Canvas;
 
         // Bounding box of everything drawn this frame (same projection as PenPainter.Paint).
-        double ax = Math.Tan(Math.Clamp(_m.Tx, -80, 80) * Math.PI / 180);
-        double ay = Math.Tan(Math.Clamp(_m.Ty, -80, 80) * Math.PI / 180);
-        double n = Math.Sqrt(ax * ax + ay * ay + 1);
-        double dx = ax / n, dy = ay / n, dz = 1 / n;
+        var (dx, dy, dz) = PenPainter.Axis(_m.Tx, _m.Ty, cfg);
         double el = Math.Clamp(cfg.CameraElevation, 5, 90) * Math.PI / 180;
         double axX = dx * len, axY = (dy * Math.Sin(el) - dz * Math.Cos(el)) * len;
         double grX = dx * len, grY = dy * Math.Sin(el) * len;

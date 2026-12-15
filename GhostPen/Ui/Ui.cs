@@ -62,6 +62,29 @@ static class Ui
         };
     }
 
+    /// <summary>
+    /// A text box in the Mono value font without the Fluent theme's own backgrounds and borders on hover and focus
+    /// (the slider number box, the colour picker's HEX and % fields): the caller draws the outline.
+    /// </summary>
+    public static TextBox BareTextBox(double size, TextAlignment align)
+    {
+        var box = new TextBox
+        {
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), MinHeight = 0, MinWidth = 0,
+            Foreground = Ink, CaretBrush = Ink, SelectionBrush = Muted, SelectionForegroundBrush = Bg,
+            FontFamily = Mono, FontSize = size, FontWeight = FontWeight.Medium, LetterSpacing = size * 0.04,
+            TextAlignment = align, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0),
+        };
+        foreach (var key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
+                                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused" })
+            box.Resources[key] = Brushes.Transparent;
+        box.Resources["TextControlForeground"] = Ink;
+        box.Resources["TextControlForegroundPointerOver"] = Ink;
+        box.Resources["TextControlForegroundFocused"] = Ink;
+        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        return box;
+    }
+
     // Text styles from the Figma file.
     public static TextBlock Label(string s) => Text(s, 12, Ink, FontWeight.Medium);            // Mono/Label
     public static TextBlock Value(string s) => Text(s, 13, Ink, FontWeight.Medium, Mono);      // Mono/Value

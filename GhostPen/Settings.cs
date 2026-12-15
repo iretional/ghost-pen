@@ -20,6 +20,17 @@ sealed class Settings
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
     public string PenStyle { get; set; } = "digital";    // digital | sharp | flat (PenShape); chosen under the preview
+    // Pen colours, "#RRGGBB" with a separate opacity (0..1); chosen with the circles at the preview's top right.
+    public const string DefaultPenFill = "#2D3036", DefaultPenStroke = "#F5F5F5";
+    public const double DefaultPenFillOpacity = 1, DefaultPenStrokeOpacity = 0.86;
+    public string PenFill { get; set; } = DefaultPenFill;
+    public double PenFillOpacity { get; set; } = DefaultPenFillOpacity;
+    public string PenStroke { get; set; } = DefaultPenStroke;
+    public double PenStrokeOpacity { get; set; } = DefaultPenStrokeOpacity;
+    // MANUAL TILTING (next to VIEW ANGLE): ignore the pen's tilt and draw it at a fixed angle from the surface.
+    // 0 and 180 lie flat (leaning one way or the other), 90 and 270 stand straight up. Kept apart from CameraElevation.
+    public bool ManualTilt { get; set; }
+    public double ManualTiltAngle { get; set; } = 70;
 
     // Advanced page. RESET leaves these alone.
     public string Startup { get; set; } = "none";     // none | settings | tray (HKCU Run entry)

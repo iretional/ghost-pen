@@ -89,10 +89,23 @@ sealed partial class SettingsWindow
     }
 
     void Slider(StackPanel group, (string, string?) icon, string label, string tip, double min, double max, double step, double value,
-        Action<double> set, Func<double, string> show, Func<double, string> edit, Func<double, string>? rangeFmt = null)
+        Action<double> set, Func<double, string> show, Func<double, string> edit, Func<double, string>? rangeFmt = null) =>
+        AddSpaced(group, SliderItem(icon, label, tip, min, max, step, value, set, show, edit, rangeFmt));
+
+    /// <summary>Title row (with <paramref name="titleRight"/> at its right end), rail and number box, and the range under them.</summary>
+    static Control SliderItem((string, string?) icon, string label, string tip, double min, double max, double step, double value,
+        Action<double> set, Func<double, string> show, Func<double, string> edit, Func<double, string>? rangeFmt = null, Control? titleRight = null)
     {
         var item = new StackPanel();
-        item.Children.Add(TitleRow(icon, label, tip));
+        var title = TitleRow(icon, label, tip);
+        if (titleRight == null) item.Children.Add(title);
+        else
+        {
+            var d = new DockPanel();
+            DockPanel.SetDock(titleRight, Dock.Right);
+            d.Children.Add(titleRight); d.Children.Add(title);
+            item.Children.Add(d);
+        }
 
         // Track row: rail on the left, number box on the right, 8 px apart.
         var row = new Grid { Margin = new Thickness(0, 8, 0, 0), ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
@@ -111,7 +124,22 @@ sealed partial class SettingsWindow
         range.Children.Add(maxText);
         range.Children.Add(Ui.Caption(rangeFmt(min)));
         item.Children.Add(range);
-        AddSpaced(group, item);
+        return item;
+    }
+
+    /// <summary>Figma: Mono / Checkbox. A 14 px box, filled with a check mark when on, and its label 8 px to the right.</summary>
+    static Control Checkbox(string label, bool on, Action<bool> set)
+    {
+        var box = new Border
+        {
+            Width = 14, Height = 14, BorderBrush = Ui.Ink, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
+            Background = on ? Ui.Ink : Brushes.Transparent,
+            Child = on ? new Path { Data = Geometry.Parse("M2.6,6.2 L4.9,8.5 L9.4,3.7"), Stroke = Ui.Bg, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round } : null,
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(box); row.Children.Add(Ui.Label(label));
+        var hit = new Border { Child = row, Background = Brushes.Transparent, Cursor = Ui.Hand, VerticalAlignment = VerticalAlignment.Center };
+        return Clickable(hit, () => set(!on));
     }
 
     /// <summary>Figma: Mono / Toggle chip. Returns the box and a painter for the on/off look.</summary>

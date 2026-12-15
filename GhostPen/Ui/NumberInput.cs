@@ -35,22 +35,8 @@ sealed class NumberInput : Panel
         Width = 86; Height = 28; Cursor = Ui.IBeam; Background = Brushes.Transparent;
         _frame = new Border { BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent };
         _text.HorizontalAlignment = HorizontalAlignment.Right; _text.Margin = new Thickness(0, 0, 10, 0);
-        _box = new TextBox
-        {
-            IsVisible = false, Background = Brushes.Transparent, BorderThickness = new Thickness(0), MinHeight = 0, MinWidth = 0,
-            Foreground = Ui.Ink, CaretBrush = Ui.Ink, SelectionBrush = Ui.Muted, SelectionForegroundBrush = Ui.Bg,
-            FontFamily = Ui.Mono, FontSize = 13, FontWeight = FontWeight.Medium, LetterSpacing = 13 * 0.04,
-            TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(0), Margin = new Thickness(8, 0, 9, 0),
-        };
-        // The Fluent theme paints its own backgrounds and borders on hover/focus; keep the box bare.
-        foreach (var key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
-                                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused" })
-            _box.Resources[key] = Brushes.Transparent;
-        _box.Resources["TextControlForeground"] = Ui.Ink;
-        _box.Resources["TextControlForegroundPointerOver"] = Ui.Ink;
-        _box.Resources["TextControlForegroundFocused"] = Ui.Ink;
-        _box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        _box = Ui.BareTextBox(13, TextAlignment.Right);
+        _box.IsVisible = false; _box.Margin = new Thickness(8, 0, 9, 0);
         Children.Add(_frame); Children.Add(_text); Children.Add(_box);
         Set(value);
 

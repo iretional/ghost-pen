@@ -40,8 +40,7 @@ sealed partial class SettingsWindow
             5, 100, 1, s.Opacity * 100, v => s.Opacity = v / 100, v => $"{v:F0}%", v => $"{v:F0}");
         Slider(pen, Ui.PenSize, "PEN SIZE", "Scales the drawn pen. 1.0X is the base length of 300 px.",
             0.5, 4, 0.1, s.Scale, v => s.Scale = v, v => $"{v:F1}X", v => $"{v:F1}");
-        Slider(pen, Ui.ViewAngle, "VIEW ANGLE  /  90° = STRAIGHT DOWN", "The angle you look at the tablet from. 90° is straight down, so an upright pen becomes a dot.",
-            20, 90, 1, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°", v => $"{v:F0}");
+        AddSpaced(pen, ViewAngle());
 
         var track = Section(right, 22, top: true);
         Slider(track, Ui.Smoothness, "SMOOTHNESS", "How much the drawn tilt is smoothed. Closer to 1 is smoother but slower; 0 applies the raw tilt immediately.",
@@ -62,6 +61,35 @@ sealed partial class SettingsWindow
         AddSpaced(display, chips);
     }
 
+    /// <summary>
+    /// VIEW ANGLE, with MANUAL TILTING at the right end of its title. Ticked, the slider sets the fixed angle of the pen
+    /// (0-360°) instead of the view angle (20-90°); each keeps its own value, so ticking and unticking changes neither.
+    /// </summary>
+    Control ViewAngle()
+    {
+        var s = Settings.Current;
+        var host = new Border();
+        void Build()
+        {
+            var box = Checkbox("MANUAL TILTING", s.ManualTilt, on =>
+            {
+                s.ManualTilt = on;
+                Log.Write("Manual tilting: " + (on ? $"on, {s.ManualTiltAngle:F0}°" : "off"));
+                Settings.NotifyChanged();
+                Build();
+            });
+            host.Child = s.ManualTilt
+                ? SliderItem(Ui.ViewAngle, "VIEW ANGLE", "MANUAL TILTING is on: the pen's own tilt is ignored and the pen is drawn at this angle from the tablet. " +
+                    "0° and 180° lie flat, 90° and 270° stand straight up. Untick it to use the pen's tilt and set the view angle again.",
+                    0, 360, 1, s.ManualTiltAngle, v => s.ManualTiltAngle = v, v => $"{v:F0}°", v => $"{v:F0}", titleRight: box)
+                : SliderItem(Ui.ViewAngle, "VIEW ANGLE", "The angle you look at the tablet from. 90° is straight down, so an upright pen becomes a dot. " +
+                    "Tick MANUAL TILTING to ignore the pen's tilt and draw it at a fixed angle instead.",
+                    20, 90, 1, s.CameraElevation, v => s.CameraElevation = v, v => $"{v:F0}°", v => $"{v:F0}", titleRight: box);
+        }
+        Build();
+        return host;
+    }
+
     // ---- preview ------------------------------------------------------------------------------
 
     Control PreviewSection()
@@ -79,6 +107,7 @@ sealed partial class SettingsWindow
         _previewTilt.Margin = new Thickness(14, 0, 0, 14);
         canvas.Children.Add(_previewTilt);
         canvas.Children.Add(new Border { BorderBrush = Ui.Line, BorderThickness = new Thickness(1) });
+        canvas.Children.Add(PenColors());
         AddSpaced(sec, canvas);
         AddSpaced(sec, PenStyleSelect());
         return new Border { Padding = new Thickness(0, 24, 0, 28), Child = sec };
@@ -92,7 +121,8 @@ sealed partial class SettingsWindow
         double k = RenderScaling;
         int w = (int)Math.Round(LeftW * k), h = (int)Math.Round(CanvasH * k);
         double len = Math.Min(230, 150 * cfg.Scale) * k, scale = len / Overlay.PenLength;
-        string key = $"{tx:F2}|{ty:F2}|{pressure:F2}|{eraser}|{cfg.Scale}|{cfg.CameraElevation}|{cfg.ShowShadow}|{cfg.ShowPressureRing}|{cfg.Opacity}|{cfg.PenStyle}|{w}";
+        string key = $"{tx:F2}|{ty:F2}|{pressure:F2}|{eraser}|{cfg.Scale}|{cfg.CameraElevation}|{cfg.ShowShadow}|{cfg.ShowPressureRing}|{cfg.Opacity}|{cfg.PenStyle}|{w}|" +
+            $"{cfg.PenFill}|{cfg.PenFillOpacity}|{cfg.PenStroke}|{cfg.PenStrokeOpacity}|{cfg.ManualTilt}|{cfg.ManualTiltAngle}|{cfg.FlipTiltX}|{cfg.FlipTiltY}";
         if (key == _previewKey && _preview.Source == _previewBmp) return;
         _previewKey = key;
 
@@ -185,11 +215,11 @@ sealed partial class SettingsWindow
         _hover!.Text = live && !p.Tip ? $"{p.Hover:F2}" : "0";
         _eraser!.Text = live && p.Eraser ? "ON" : "OFF";
 
-        // Preview: live tilt; back to the default pose as soon as the pen signal is lost.
+        // Preview: live tilt; back to the default pose as soon as the pen signal is lost. MANUAL TILTING: its fixed angle.
         bool hasTilt = live && p.HasTilt;
-        double rx = hasTilt ? p.TiltX : DefaultTiltX, ry = hasTilt ? p.TiltY : DefaultTiltY;
+        double rx = hasTilt ? p.TiltX : PenPainter.DefaultTiltX, ry = hasTilt ? p.TiltY : PenPainter.DefaultTiltY;
         double tx = cfg.FlipTiltX ? -rx : rx, ty = cfg.FlipTiltY ? -ry : ry;
-        _previewTilt!.Text = $"X {rx:F0}°   Y {ry:F0}°";
+        _previewTilt!.Text = cfg.ManualTilt ? $"MANUAL {cfg.ManualTiltAngle:F0}°" : $"X {rx:F0}°   Y {ry:F0}°";
         RenderPreview(tx, ty, pr, live && p.Eraser);
     }
 }

@@ -155,7 +155,7 @@ sealed class WindowOverlay
         bool _eraser;
 
         public bool Differs(PenMotion m, bool eraser) =>
-            Math.Abs(m.Tx - _tx) > 0.02 || Math.Abs(m.Ty - _ty) > 0.02 || Math.Abs(m.Pressure - _pressure) > 0.002 ||
+            (!Settings.Current.ManualTilt && (Math.Abs(m.Tx - _tx) > 0.02 || Math.Abs(m.Ty - _ty) > 0.02)) || Math.Abs(m.Pressure - _pressure) > 0.002 ||
             Math.Abs(m.Lift - _lift) > 0.1 || eraser != _eraser;
 
         public void Set(PenMotion m, bool eraser, double scale, double len)
