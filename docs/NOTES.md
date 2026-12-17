@@ -355,6 +355,8 @@ locks, so be careful when adding logic that needs several fields from the same m
 - Everything in the repo is in English: UI strings, code comments, docs.
 - Don't commit `bin/`, `obj/`, `dist/`, `publish/`, `out/`, `smoke/` or `*.log`. `settings.json` and the log
   are created next to the exe.
+- `AGENTS.md` sums up these rules and the main decisions for AI coding assistants (`CLAUDE.md` loads it for
+  Claude Code). When a rule here changes, change it there too.
 - **Every release is recorded.** Before releasing, add the version's section to `CHANGELOG.md` (new,
   changed, for developers, what was checked), including everything committed since the last release, and
   use the same text for the GitHub release notes.

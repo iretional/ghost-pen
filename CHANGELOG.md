@@ -4,6 +4,15 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
+## Unreleased
+
+### For developers
+
+- **AGENTS.md**, a guide for AI coding assistants: where to read first, how to check a change without a
+  tablet, the rules (only observe the pen, don't rely on the cursor, keep the per-frame path cheap, English
+  only, a public log), which thread does what, and facts the code can't tell. `CLAUDE.md` loads it for
+  Claude Code.
+
 ## 0.2.4 (2026-12-15)
 
 ### New

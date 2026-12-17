@@ -20,8 +20,9 @@ sealed class PenState
     public IntPtr DeviceHandle; // raw input handle of the device that sent the last pen data
 
     /// <summary>
-    /// X and Y from the last standard report (HID Generic Desktop X/Y, in the device's logical units), when the
-    /// device sends them. Mapped to the screen by the overlay when the cursor does not follow the pen.
+    /// X and Y from the last report, when the device sends them: HID Generic Desktop X/Y in the device's logical
+    /// units, or the tablet units of Wacom's own report. Placed on screen by PenPosition, so the overlay follows the
+    /// pen even where the cursor stays put.
     /// </summary>
     public bool HasPosition;
     public IntPtr PositionDevice; // the device those X and Y came from
