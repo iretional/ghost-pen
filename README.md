@@ -6,7 +6,7 @@ recordings, so viewers can see how the pen is held, not just where the cursor go
 
 https://github.com/user-attachments/assets/428bab69-a8b3-4edf-b39b-b0a01a9e324f
 
-> **Status: early preview (0.2.3).** It works well on the one tablet it was built with, on Windows. I'm
+> **Status: early preview (0.2.5).** It works well on the one tablet it was built with, on Windows. I'm
 > looking for people to **test it on other tablets** and help **expand compatibility**. There is also a
 > **macOS alpha that has never been tested on a real Mac**. See [How you can help](#how-you-can-help).
 > What changed in each version: [CHANGELOG.md](CHANGELOG.md).
@@ -45,6 +45,7 @@ to the log with their raw values, which is exactly what's needed to fix the Mac 
   [Performance](#performance).
 - A 3D-looking pen that leans with the real pen's tilt and lifts off the cursor as you hover above the tablet
 - A pressure ring at the tip, a shadow, and a different look when you flip to the eraser
+- **Pen trace** (Windows): a yellow line that follows the pen tip and disappears after half a second
 - Click-through, always-on-top overlay: it never gets in the way of your drawing app
 - **Doesn't steal pen input.** It only *observes* the tablet's HID reports (Raw Input), so pressure keeps
   working in Photoshop, Krita, Clip Studio, etc. (On macOS it watches copies of the system's tablet events.)
@@ -52,7 +53,7 @@ to the log with their raw values, which is exactly what's needed to fix the Mac 
 - **Show / hide shortcut:** `Ctrl+Shift+Alt+P` turns the pen off and on from any app. Change it on the
   **Shortcuts** page (☰ menu).
 - Settings with a live preview: opacity, pen size, viewing angle, smoothness, how long to keep the pen after
-  the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring and flipping
+  the signal drops, cursor prediction, and toggles for always show, shadow, pressure ring, pen trace and flipping
   left/right or front/back tilt
 - Lives in the system tray. Close (X) or Esc hides the window; the pen keeps working. Quit from the ☰ menu or
   the tray menu.

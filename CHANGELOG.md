@@ -4,7 +4,7 @@ Every Ghost Pen release, newest first. Each version gets an entry here before it
 text goes into its [GitHub release notes](../../releases). The version is `<Version>` in
 `GhostPen/GhostPen.csproj`; release tags look like `v0.2.1`.
 
-## Unreleased
+## 0.2.5 (2026-12-17)
 
 ### New
 
