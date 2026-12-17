@@ -170,6 +170,18 @@ Issue #4 (a VEIKK A15 V2 with OpenTabletDriver 0.6.8.1) is the first report of i
   cursor is always ahead of DWM composition, so they can't match exactly; `PredictionMs` (cursor prediction,
   a speed-based lead) closes most of the gap. Low-level mouse hooks are not used because they can slow down
   system input.
+- **PEN TRACE** (`ShowTrace`, a DISPLAY chip, Windows only; `Overlay/PenTrace.cs`): a solid yellow line
+  (#FFD400, 2.5 px × pen size × DPI scale, round ends) along the tip's path while the pen is in range, hovering
+  or drawing. Each part of it stays 0.5 s. It has its own layered window just below the pen's: the pen's
+  window is only as big as the pen, while the line can cross the screen. Each frame the line's bounding box is
+  drawn and sent with one `UpdateLayeredWindow`, like the pen; with no line left the window is hidden and
+  nothing is drawn. The points are the drawn tip positions (after `Lead`), joined with curves through their
+  midpoints. Rather than fading, the end is cut where the pen was exactly 0.5 s ago, so the line shrinks
+  from its end. A resting pen keeps two points (when it got there, and now): the line shrinks into the tip
+  with no dot left, and when the pen moves on, the end waits at the resting place as long as the pen did. A
+  gap over 100 ms (pen away) or a jump over 600 px starts a new line. The mouse with ALWAYS SHOW draws no
+  trace. Checked with a console program that feeds `PenTrace` a path and saves what it draws; not yet looked
+  at on screen with a tablet. The macOS overlay doesn't have it, so the chip is hidden there.
 - **Pen styles** (`PenStyle`, the select under the preview, `Ui/SettingsWindow.PenStyle.cs`): DIGITAL
   (`Assets/pen.svg`), SHARP (`pen-sharp.svg`) and FLAT (`pen-flat.svg`), all drawn on the same 91.42 × 700.44
   artboard, so the view box sets the length and the centre line. `<path>`, `<polygon>` and `<rect>` are read.
@@ -226,6 +238,7 @@ result to the log (the first 2 seconds are warm-up and excluded). It's the worst
 | Pen size 2×, current approach (solid silhouette) | About 7.5%, 59.9 fps, max frame gap 18–19 ms |
 | Pen size 2×, old WPF approach | About 15%, max frame gap 47 ms |
 | 0.2.0, default settings (pen size 1.3×), 2026-12-14 | 3.7–4.2%, 60 fps (three runs). Under 1% waiting in the tray, about 110 MB of memory |
+| PEN TRACE on, pen size 1.0×, 2026-12-17 (`--bench` then also moves the pen round a circle at about 800 px/s, so the line is always there) | 5.5–9.7% (four runs), against 5.2–7.0% with it off (three runs): about 1 point more, within the noise |
 
 Measured on: Ryzen 9 5900X (12 cores, 24 threads), 64 GB RAM, RTX 3070 Ti, 2560 × 1440 at 60 Hz, Windows 11
 Pro. The README's Performance section uses these numbers; if you change drawing, measure again and update
@@ -272,6 +285,7 @@ the settings window apply immediately and are saved within 0.4 s.
 | `AlwaysShow` | false | Keep showing the pen when it leaves the tablet (even while using the mouse). Disables idle sleep |
 | `ShowShadow` | true | Shadow |
 | `ShowPressureRing` | false | Pressure ring |
+| `ShowTrace` | false | PEN TRACE: a yellow line along the tip's path, each part kept 0.5 s (Windows; see section 4) |
 | `FlipTiltX`, `FlipTiltY` | false | Reverse tilt |
 | `PenStyle` | `digital` | `digital`, `sharp` (3D) or `flat` (2D); RESET sets it back |
 | `Startup` | `none` | At sign-in: `none`, `settings` (open the window), `tray` (start in the tray) |
@@ -284,8 +298,9 @@ the settings window apply immediately and are saved within 0.4 s.
 RESET (in the ☰ menu) restores the main page's values only; the Advanced and Shortcuts settings are kept.
 Hiding the pen with the shortcut (`Settings.PenHidden`) is not saved: the pen is shown again after a restart.
 
-> A motion trail feature was built and then removed completely at the author's request (commits
-> 513e040–44fa352). Don't add it back.
+> A motion trail feature (faded copies of the pen along its path) was built and then removed completely at
+> the author's request (commits 3529083–73e5e88). Don't add it back. PEN TRACE (`ShowTrace`, a thin line, no
+> pen copies) is a separate feature the author asked for on 2026-12-17.
 
 The defaults are the values the author actually used day to day, adopted on 2026-12-14.
 
@@ -325,6 +340,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for a guided tour. Everything i
 | `Drawing/PenShape.cs` | One object per pen style: the 3D outline (DIGITAL, SHARP) or the 2D one (FLAT), from `Assets/pen*.svg` |
 | `Overlay/PenMotion.cs` | Smoothing filter, pressure, hover lift and fade; shared by both overlays |
 | `Overlay/Overlay.cs` | Windows overlay: layered window, drawing thread, cursor prediction, `--snapshot` |
+| `Overlay/PenTrace.cs` | PEN TRACE (Windows): the yellow line along the tip's path, in its own layered window |
 | `Overlay/WindowOverlay.cs` | macOS overlay (and Windows with `GHOSTPEN_WINDOW_OVERLAY=1`): a transparent Avalonia window that follows the cursor |
 | `Overlay/Bench.cs` | `--bench` |
 | `Mac/MacPenInput.cs` | macOS: pen data from `NSEvent` monitors |

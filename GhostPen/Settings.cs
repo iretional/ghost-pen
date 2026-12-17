@@ -17,6 +17,7 @@ sealed class Settings
     public bool AlwaysShow { get; set; }                 // keep the pen visible even with the pen away
     public bool ShowShadow { get; set; } = true;
     public bool ShowPressureRing { get; set; }
+    public bool ShowTrace { get; set; }                  // PEN TRACE: a yellow line along the tip's path, kept 0.5 s (Windows)
     public bool FlipTiltX { get; set; }
     public bool FlipTiltY { get; set; }
     public string PenStyle { get; set; } = "digital";    // digital | sharp | flat (PenShape); chosen under the preview

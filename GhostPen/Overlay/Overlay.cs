@@ -25,6 +25,7 @@ sealed unsafe class Overlay
     readonly bool _bench;
     readonly Bench _benchRun = new();
     readonly AutoResetEvent _wake = new(false);
+    readonly PenTrace _trace = new();
     volatile bool _dirty = true;
 
     /// <summary>Called on the render thread when --bench has finished.</summary>
@@ -62,12 +63,21 @@ sealed unsafe class Overlay
             while (true)
             {
                 while (PeekMessageW(out MSG m, IntPtr.Zero, 0, 0, 1)) { TranslateMessage(ref m); DispatchMessageW(ref m); }
-                if (_bench && _benchRun.Step(_s, clock.Elapsed.TotalSeconds, $"buffer {_side} px")) { BenchDone?.Invoke(); return; }
+                if (_bench && _benchRun.Step(_s, clock.Elapsed.TotalSeconds, $"buffer {_side} px" + (Settings.Current.ShowTrace ? ", PEN TRACE on (moving in a circle)" : "")))
+                { BenchDone?.Invoke(); return; }
 
                 bool visible = Step(out bool redraw);
                 if (!visible)
                 {
                     if (_shown) { ShowWindow(_hwnd, SW_HIDE); _shown = false; }
+                    // The pen is gone but its trace is still going away: keep drawing until it has.
+                    if (_trace.Active)
+                    {
+                        if (Settings.Current.ShowTrace) _trace.Present(NowMs(), TraceWidth(Settings.Current), _hwnd, false);
+                        else _trace.Clear();
+                        DwmFlush();
+                        continue;
+                    }
                     // Nothing to draw: sleep until the input thread sees the pen (or a setting changes).
                     _input.WakeRequested = true;
                     _wake.WaitOne(250);
@@ -134,6 +144,13 @@ sealed unsafe class Overlay
         if (PenPosition.TryGet(_s, out int px, out int py)) { p = new POINT { X = px, Y = py }; Stats.FromPen++; }
         else if (cursor) p = cur;
         else return;
+        if (_bench && cfg.ShowTrace)
+        {
+            // --bench with PEN TRACE: go round a circle at about 800 px/s, so the trace's cost is measured too.
+            double a = NowMs() / 1000 * 4;
+            p.X += (int)Math.Round(250 * Math.Cos(a));
+            p.Y += (int)Math.Round(150 * Math.Sin(a));
+        }
         Lead(ref p);
         int c = _side / 2;
         var dst = new POINT { X = p.X + _drawn.Left - c, Y = p.Y + _drawn.Top - c };
@@ -151,7 +168,21 @@ sealed unsafe class Overlay
         if (!_shown) { ShowWindow(_hwnd, SW_SHOWNOACTIVATE); _shown = true; raise = true; }
         // Re-asserting topmost every frame fights with menus/tooltips; do it once a second.
         if (raise) SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200);
+
+        // PEN TRACE: the tip's path, only while the pen itself is in range (not the mouse with ALWAYS SHOW).
+        if (cfg.ShowTrace)
+        {
+            double now = NowMs();
+            if (_s.IsLive(Environment.TickCount64, 100)) _trace.Add(now, p.X, p.Y);
+            _trace.Present(now, TraceWidth(cfg), _hwnd, raise);
+        }
+        else if (_trace.Active) _trace.Clear();
     }
+
+    static double NowMs() => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+    /// <summary>About 3 px at the default pen size and 100% scaling; thicker with a bigger pen.</summary>
+    double TraceWidth(Settings cfg) => Math.Max(1.5, 2.5 * cfg.Scale * _dpi);
 
     void Draw(Settings cfg, double scale, double len, double margin)
     {

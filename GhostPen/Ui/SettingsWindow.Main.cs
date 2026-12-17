@@ -51,11 +51,13 @@ sealed partial class SettingsWindow
             0, 10, 0.1, s.PredictionMs, v => s.PredictionMs = v, v => $"{v:F1} MS", v => $"{v:F1}", v => $"{v:F0} MS");
 
         var display = Section(right, 14, top: false);
-        AddSpaced(display, TitleRow(Ui.Display, "DISPLAY", "Extra marks drawn with the pen, and fixes for tilt that leans the wrong way."));
+        AddSpaced(display, TitleRow(Ui.Display, "DISPLAY", Os.IsMac ? "Extra marks drawn with the pen, and fixes for tilt that leans the wrong way."
+            : "Extra marks drawn with the pen (PEN TRACE: a yellow line along the tip's path for half a second), and fixes for tilt that leans the wrong way."));
         var chips = new WrapPanel { Margin = new Thickness(0, 0, -10, -10) };
         Chip(chips, "ALWAYS SHOW", s.AlwaysShow, v => s.AlwaysShow = v);
         Chip(chips, "SHADOW", s.ShowShadow, v => s.ShowShadow = v);
         Chip(chips, "PRESSURE RING", s.ShowPressureRing, v => s.ShowPressureRing = v);
+        if (!Os.IsMac) Chip(chips, "PEN TRACE", s.ShowTrace, v => s.ShowTrace = v); // the Mac overlay can't draw it yet
         Chip(chips, "FLIP L/R", s.FlipTiltX, v => s.FlipTiltX = v);
         Chip(chips, "FLIP F/B", s.FlipTiltY, v => s.FlipTiltY = v);
         AddSpaced(display, chips);

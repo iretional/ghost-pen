@@ -6,6 +6,13 @@ text goes into its [GitHub release notes](../../releases). The version is `<Vers
 
 ## Unreleased
 
+### New
+
+- **Pen trace** (PEN TRACE under DISPLAY, off by default, Windows only). A solid yellow line follows the pen
+  tip while the pen is in range, hovering or drawing, and each part of it stays for half a second, so the
+  line shrinks from its end. It gets thicker with the pen size. Checked with a simulated pen path and the
+  `--bench` run (about 1 point more CPU, within the noise); not yet checked on screen with a tablet.
+
 ### For developers
 
 - **AGENTS.md**, a guide for AI coding assistants: where to read first, how to check a change without a
